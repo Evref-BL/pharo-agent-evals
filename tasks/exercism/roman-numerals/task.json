@@ -1,0 +1,11 @@
+{
+  "id": "exercism/roman-numerals",
+  "kind": "exercism",
+  "packageName": "Exercise@RomanNumerals",
+  "testClass": "RomanNumeralsTest",
+  "source": {
+    "repository": "exercism/pharo-smalltalk",
+    "commit": "245d5611d7454e59f379083ac52b16ca9e8946f5",
+    "path": "exercises/practice/roman-numerals"
+  }
+}

@@ -1,0 +1,50 @@
+import { spawnSync } from "node:child_process";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+export const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+// The plugin this repository pins, ahead of anything installed globally, so a
+// run measures the version package.json names and nothing else.
+export const binDirectory = path.join(repoRoot, "node_modules", ".bin");
+
+export function runEnvironment(extra = {}) {
+  return { ...process.env, PATH: `${binDirectory}:${process.env.PATH}`, ...extra };
+}
+
+export function run(command, args, { cwd, env, input, timeout } = {}) {
+  const result = spawnSync(command, args, {
+    cwd, env: env ?? runEnvironment(), input, timeout, encoding: "utf8", maxBuffer: 64 * 1024 * 1024,
+  });
+  if (result.error) throw result.error;
+  return { status: result.status, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
+}
+
+export function must(command, args, options) {
+  const result = run(command, args, options);
+  if (result.status !== 0) {
+    throw new Error(`${command} ${args.join(" ")} exited ${result.status}\n${result.stderr || result.stdout}`);
+  }
+  return result.stdout;
+}
+
+/** Call one image tool through the plugin's CLI and answer its text, failing on a tool error. */
+export function pharo(projectDir, tool, args = {}) {
+  const result = run("pharo-agent", ["pharo", tool, JSON.stringify(args)], { cwd: projectDir });
+  const text = toolText(result.stdout);
+  if (result.status !== 0) throw new Error(`${tool} failed: ${text || result.stderr}`);
+  return text;
+}
+
+export function toolText(stdout) {
+  try {
+    return (JSON.parse(stdout).content ?? []).map((part) => part.text ?? "").join("\n");
+  } catch {
+    return stdout;
+  }
+}
+
+/** A Smalltalk string literal. */
+export function st(value) {
+  return `'${String(value).replaceAll("'", "''")}'`;
+}

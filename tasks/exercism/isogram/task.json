@@ -1,0 +1,11 @@
+{
+  "id": "exercism/isogram",
+  "kind": "exercism",
+  "packageName": "Exercise@Isogram",
+  "testClass": "IsogramTest",
+  "source": {
+    "repository": "exercism/pharo-smalltalk",
+    "commit": "245d5611d7454e59f379083ac52b16ca9e8946f5",
+    "path": "exercises/practice/isogram"
+  }
+}
