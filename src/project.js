@@ -8,14 +8,29 @@ export const imageId = "eval";
 
 // What the image held before any task: a run's leftovers are whatever is not
 // in it. `held` keeps alive what a task's setup leaves open, such as a
-// debugger, until the next reset closes it.
-const recordBaseline = `| baseline |
+// debugger, until the next reset closes it. The names are also kept in a
+// file, since an image an agent stopped and started again has lost the
+// baseline and may already hold what that agent made since.
+const recordBaseline = (file) => `| baseline file names |
+file := ${st(file)} asFileReference.
+names := file exists ifTrue: [ STONJSON fromString: file contents ] ifFalse: [ Dictionary new ].
 baseline := Smalltalk at: #EvalBaseline ifAbsentPut: [ Dictionary new ].
-baseline at: #packages ifAbsentPut: [ (PackageOrganizer default packages collect: [ :p | p name ]) asSet ].
-baseline at: #classes ifAbsentPut: [ (Smalltalk allClassesAndTraits collect: [ :c | c name ]) asSet ].
+baseline at: #packages ifAbsentPut: [
+	(names at: 'packages' ifAbsent: [ PackageOrganizer default packages collect: [ :p | p name ] ])
+		collect: [ :each | each asString ] as: Set ].
+baseline at: #classes ifAbsentPut: [
+	(names at: 'classes' ifAbsent: [ Smalltalk allClassesAndTraits collect: [ :c | c name ] ])
+		collect: [ :each | each asSymbol ] as: Set ].
 baseline at: #repositories ifAbsentPut: [ IceRepository registry copy ].
 baseline at: #windows ifAbsentPut: [ World submorphs select: [ :m | m isKindOf: SystemWindow ] ].
 baseline at: #held ifAbsentPut: [ OrderedCollection new ].
+file exists ifFalse: [
+	file parent ensureCreateDirectory.
+	file writeStreamDo: [ :stream |
+		STONJSON put: (Dictionary new
+			at: 'packages' put: (baseline at: #packages) asArray;
+			at: 'classes' put: ((baseline at: #classes) collect: [ :each | each asString ]) asArray;
+			yourself) onStream: stream ] ].
 'recorded'`;
 
 const removeLeftovers = `| baseline held windows repositories packages classes count |
@@ -31,7 +46,7 @@ repositories do: [ :each | each forget ].
 "Classes before their packages, and a trait's or a pool's users before it:
 removing a trait rebuilds every class using it, which fails once the pool
 that class shares is gone."
-classes := (Smalltalk allClassesAndTraits reject: [ :c | (baseline at: #classes) includes: c name ])
+classes := (Smalltalk allClassesAndTraits reject: [ :c | (baseline at: #classes) includes: c name asSymbol ])
 	asSortedCollection: [ :a :b |
 		| rank |
 		rank := [ :c | c isTrait ifTrue: [ 1 ] ifFalse: [ (c inheritsFrom: SharedPool) ifTrue: [ 2 ] ifFalse: [ 0 ] ] ].
@@ -39,7 +54,7 @@ classes := (Smalltalk allClassesAndTraits reject: [ :c | (baseline at: #classes)
 			ifTrue: [ a allSuperclasses size >= b allSuperclasses size ]
 			ifFalse: [ (rank value: a) < (rank value: b) ] ].
 classes do: [ :c | c isObsolete ifFalse: [ c removeFromSystem ] ].
-packages := PackageOrganizer default packages reject: [ :p | (baseline at: #packages) includes: p name ].
+packages := PackageOrganizer default packages reject: [ :p | (baseline at: #packages) includes: p name asString ].
 packages do: [ :p | p removeFromSystem ].
 (count + windows size + repositories size + packages size + classes size) printString`;
 
@@ -117,7 +132,7 @@ export function prepareProject({ dir: agentDir, variant, template }) {
   }
 
   // Recorded once the servers run, so a reset never stops what setup started.
-  pharo(dir, "image_evaluate", { code: recordBaseline });
+  pharo(dir, "image_evaluate", { code: recordBaseline(path.join(dir, ".pharo-agent", "eval-baseline.json")) });
 
   if (fresh && !variant.standaloneMcp) {
     const config = {
