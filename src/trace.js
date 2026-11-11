@@ -33,6 +33,11 @@ export function classifyCall(tool, input = {}) {
     return { surface: JSON.stringify(input).includes(mountMarker) ? "pifs" : "host", name: tool };
   }
   if (/^pharo[_-]/i.test(tool)) return { surface: "mcp", name: tool.replace(/^pharo[_-]/i, "") };
+  // OpenCode's code mode: MCP tools are functions inside its JavaScript execute tool.
+  if (tool === "execute") {
+    const called = [...String(input.code ?? "").matchAll(/tools\.pharo\.(\w+)\s*\(/g)].map((match) => match[1]);
+    if (called.length) return { surface: "mcp", name: [...new Set(called)].join("+") };
+  }
   return { surface: "host", name: tool };
 }
 

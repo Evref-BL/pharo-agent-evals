@@ -91,9 +91,9 @@ export function prepareProject({ dir: agentDir, variant, template }) {
       const configFile = path.join(agentDir, "opencode.json");
       const config = JSON.parse(fs.readFileSync(configFile, "utf8"));
       config.mcp.pharo.url = `http://127.0.0.1:${port}`;
-      // OpenCode 2 otherwise hides MCP tools inside its JavaScript execute
+      // OpenCode 2's code mode puts MCP tools inside its JavaScript execute
       // tool, where a model has to search for them before it can call one.
-      config.mcp.pharo.codemode = false;
+      if ("codemode" in variant.standaloneMcp) config.mcp.pharo.codemode = variant.standaloneMcp.codemode;
       fs.writeFileSync(configFile, `${JSON.stringify(config, null, 2)}\n`);
       must("git", ["add", "-A"], { cwd: agentDir });
       must("git", ["-c", "user.name=eval", "-c", "user.email=eval@localhost", "commit", "-q", "-m", "project as pharo-mcp install left it"], { cwd: agentDir });

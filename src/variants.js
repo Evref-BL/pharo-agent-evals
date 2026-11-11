@@ -15,10 +15,18 @@ export const variants = {
   mcp: {
     id: "mcp",
     label: "MCP alone",
-    description: "One image serving Pharo MCP on port 4000, and a project set up by pharo-mcp install --host opencode: the image tools are the agent's own tools, with no plugin, PLexus or projection.",
+    description: "One image serving Pharo MCP on port 4000, and a project set up by pharo-mcp install --host opencode: with code mode off for that server, so the image tools are the agent's own tools; no plugin, PLexus or projection.",
     projection: false,
     guideInContext: false,
-    standaloneMcp: { port: 4000 },
+    standaloneMcp: { port: 4000, codemode: false },
+  },
+  "mcp-codemode": {
+    id: "mcp-codemode",
+    label: "MCP alone, code mode",
+    description: "The same, with the OpenCode config exactly as pharo-mcp install writes it: OpenCode 2's code mode puts the image tools inside its JavaScript execute tool, found through search.",
+    projection: false,
+    guideInContext: false,
+    standaloneMcp: { port: 4001 },
   },
   "plugin-mcp": {
     id: "plugin-mcp",

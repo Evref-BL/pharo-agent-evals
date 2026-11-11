@@ -108,6 +108,15 @@ async function main() {
   fs.mkdirSync(suiteDir, { recursive: true });
   const env = hostEnvironment();
   const suiteFile = path.join(suiteDir, "suite.json");
+  // A suite resumed with more variants than it started with lists them too.
+  if (fs.existsSync(suiteFile)) {
+    const suite = JSON.parse(fs.readFileSync(suiteFile, "utf8"));
+    const added = chosen.filter((variant) => !suite.variants.some((known) => known.id === variant.id));
+    if (added.length) {
+      suite.variants.push(...added);
+      fs.writeFileSync(suiteFile, `${JSON.stringify(suite, null, 2)}\n`);
+    }
+  }
   if (!fs.existsSync(suiteFile)) {
     fs.writeFileSync(suiteFile, `${JSON.stringify({
       id: suiteId, title: options.title, started: new Date().toISOString(), repeats, timeoutSeconds: timeoutMs / 1000,
