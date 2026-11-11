@@ -8,8 +8,14 @@ export const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)
 // run measures the version package.json names and nothing else.
 export const binDirectory = path.join(repoRoot, "node_modules", ".bin");
 
+// Unless asked for, no pharo-agent the harness starts, or an agent starts in
+// a run, mounts a source projection: see without-fuse-t.cjs.
+export const mountsProjections = process.env.PHARO_EVALS_PROJECTION === "1";
+const withoutFuseT = path.join(repoRoot, "src", "without-fuse-t.cjs");
+
 export function runEnvironment(extra = {}) {
-  return { ...process.env, PATH: `${binDirectory}:${process.env.PATH}`, ...extra };
+  const nodeOptions = [process.env.NODE_OPTIONS, !mountsProjections && `--require=${withoutFuseT}`].filter(Boolean).join(" ");
+  return { ...process.env, PATH: `${binDirectory}:${process.env.PATH}`, ...(nodeOptions && { NODE_OPTIONS: nodeOptions }), ...extra };
 }
 
 export function run(command, args, { cwd, env, input, timeout } = {}) {
@@ -29,8 +35,8 @@ export function must(command, args, options) {
 }
 
 /** Call one image tool through the plugin's CLI and answer its text, failing on a tool error. */
-export function pharo(projectDir, tool, args = {}) {
-  const result = run("pharo-agent", ["pharo", tool, JSON.stringify(args)], { cwd: projectDir });
+export function pharo(projectDir, tool, args = {}, { image } = {}) {
+  const result = run("pharo-agent", ["pharo", tool, JSON.stringify(args), ...(image ? ["--image", image] : [])], { cwd: projectDir });
   const text = toolText(result.stdout);
   if (result.status !== 0) throw new Error(`${tool} failed: ${text || result.stderr}`);
   return text;
