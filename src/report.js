@@ -185,18 +185,18 @@ export function renderReport({ suite, runs }) {
 /* Layout: one reading column; summary, then per-task charts, tools, every run. */
 :root {
   --bg: #f7f8f9; --panel: #ffffff; --ink: #14171a; --ink-2: #4b535c; --ink-3: #7a838d;
-  --rule: #dfe3e7; --grid: #e9ecef; --s1: #2a78d6; --s2: #eb6834;
+  --rule: #dfe3e7; --grid: #e9ecef; --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #eda100;
   --good: #1d7a46; --good-bg: #e3f3e9; --warn: #9a6200; --warn-bg: #fbf0d9; --bad: #b42d2d; --bad-bg: #fbe5e5;
   --font-text: "Instrument Sans", "Helvetica Neue", Arial, sans-serif;
   --font-data: "JetBrains Mono", ui-monospace, Menlo, monospace;
 }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
   --bg: #121417; --panel: #1a1d21; --ink: #eef0f2; --ink-2: #b4bcc4; --ink-3: #848d97;
-  --rule: #2c3238; --grid: #252a30; --s1: #3987e5; --s2: #d95926;
+  --rule: #2c3238; --grid: #252a30; --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500;
   --good: #6fcf97; --good-bg: #173326; --warn: #e6b450; --warn-bg: #3a2e14; --bad: #f08080; --bad-bg: #3d1d1d; color-scheme: dark; } }
 :root[data-theme="dark"] {
   --bg: #121417; --panel: #1a1d21; --ink: #eef0f2; --ink-2: #b4bcc4; --ink-3: #848d97;
-  --rule: #2c3238; --grid: #252a30; --s1: #3987e5; --s2: #d95926;
+  --rule: #2c3238; --grid: #252a30; --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500;
   --good: #6fcf97; --good-bg: #173326; --warn: #e6b450; --warn-bg: #3a2e14; --bad: #f08080; --bad-bg: #3d1d1d; color-scheme: dark; }
 body { background: var(--bg); color: var(--ink); font: 15px/1.5 var(--font-text);
   padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 32px 64px; }
@@ -223,7 +223,7 @@ tbody th { font-weight: 500; }
 .range { font-size: 12.5px; margin-left: 4px; }
 .head-key { display: inline-flex; align-items: center; gap: 8px; }
 .key { display: inline-block; width: 10px; height: 10px; border-radius: 50%; }
-.key.s1 { background: var(--s1); } .key.s2 { background: var(--s2); }
+.key.s1 { background: var(--s1); } .key.s2 { background: var(--s2); } .key.s3 { background: var(--s3); } .key.s4 { background: var(--s4); }
 .solved-key { background: var(--ink-2); } .unsolved-key { border: 2px solid var(--ink-2); width: 6px; height: 6px; }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--ink-2); }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
@@ -237,8 +237,8 @@ svg .lane { stroke: var(--rule); stroke-width: 1; stroke-dasharray: 1 3; }
 svg .tick { fill: var(--ink-3); font: 10.5px var(--font-data); }
 svg .rowlabel { fill: var(--ink-2); font: 12px var(--font-text); }
 svg .dot { stroke-width: 2; cursor: default; }
-svg .dot.s1 { stroke: var(--s1); } svg .dot.s2 { stroke: var(--s2); }
-svg .dot.s1.solved { fill: var(--s1); } svg .dot.s2.solved { fill: var(--s2); }
+svg .dot.s1 { stroke: var(--s1); } svg .dot.s2 { stroke: var(--s2); } svg .dot.s3 { stroke: var(--s3); } svg .dot.s4 { stroke: var(--s4); }
+svg .dot.s1.solved { fill: var(--s1); } svg .dot.s2.solved { fill: var(--s2); } svg .dot.s3.solved { fill: var(--s3); } svg .dot.s4.solved { fill: var(--s4); }
 svg .dot.unsolved { fill: var(--panel); }
 svg .dot:hover, svg .dot:focus { stroke-width: 3.5; outline: none; }
 .pill, .chip { display: inline-block; font: 500 12px/1.6 var(--font-data); padding: 0 7px; border-radius: 99px; white-space: nowrap; }

@@ -76,6 +76,11 @@ export function prepareProject({ dir, variant, template }) {
   }
 
   if (fresh) {
+    if (variant.guideInContext) {
+      fs.writeFileSync(path.join(dir, "opencode.json"), `${JSON.stringify({
+        $schema: "https://opencode.ai/config.json", instructions: ["pharo.AGENTS.md"],
+      }, null, 2)}\n`);
+    }
     fs.appendFileSync(path.join(dir, ".git", "info", "exclude"), ".pharo-agent/\n.plexus/\n");
     must("git", ["add", "-A"], { cwd: dir });
     must("git", ["-c", "user.name=eval", "-c", "user.email=eval@localhost", "commit", "-q", "-m", "project as init left it"], { cwd: dir });
