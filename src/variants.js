@@ -1,7 +1,8 @@
 // A variant is one way of setting up what the agent gets. Each runs in a
 // project and image of its own.
 //
-// projection: whether the PIFS source projection stays mounted.
+// projection: whether the PIFS source projection is mounted. Only with
+//   PHARO_EVALS_PROJECTION=1: otherwise no variant mounts one.
 // guideInContext: whether the project's OpenCode config loads pharo.AGENTS.md
 //   into every session (`instructions`), instead of leaving the agent to
 //   follow the AGENTS.md line that says to read it.
@@ -31,7 +32,7 @@ export const variants = {
   "plugin-mcp": {
     id: "plugin-mcp",
     label: "Plugin MCP server",
-    description: "The plugin's MCP server, pharo-agent mcp, registered in the project's OpenCode config with code mode off, and the projection stopped: what Claude Code users get, on OpenCode.",
+    description: "The plugin's MCP server, pharo-agent mcp, registered in the project's OpenCode config with code mode off, and no projection: what Claude Code users get, on OpenCode.",
     projection: false,
     guideInContext: false,
     mcpServer: true,
@@ -46,7 +47,7 @@ export const variants = {
   nopifs: {
     id: "nopifs",
     label: "No PIFS",
-    description: "The same with the projection stopped once the image has started, as on a platform without fuse-t: image tools through the CLI only.",
+    description: "The same as on a platform without fuse-t: no projection, image tools through the CLI only.",
     projection: false,
     guideInContext: false,
   },

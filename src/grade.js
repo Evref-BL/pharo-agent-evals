@@ -1,16 +1,8 @@
-// The result of a run is what the original tests say once reinstalled,
-// never what the agent says, and never tests the agent added.
-import fs from "node:fs";
-import path from "node:path";
+// The result of a run is what the task's hidden tests and checks say once the
+// agent has stopped, never what the agent says, and never tests it added.
 import { pharo } from "./exec.js";
-import { installTests } from "./project.js";
-
-export function testSelectors(task) {
-  const file = path.join(task.sourceDir, task.packageName, `${task.testClass}.class.st`);
-  const source = fs.readFileSync(file, "utf8");
-  const pattern = new RegExp(`^${task.testClass}\\s*>>\\s*(test\\w*)\\s*\\[`, "gm");
-  return [...source.matchAll(pattern)].map((match) => match[1]);
-}
+import { installPackage } from "./project.js";
+import { testSelectors } from "./tasks.js";
 
 export function parseTestRun(text) {
   const match = /Ran (\d+) tests? \((\d+) passed\)/.exec(text);
@@ -18,13 +10,28 @@ export function parseTestRun(text) {
   return { ran: Number(match[1]), passed: Number(match[2]) };
 }
 
-export function grade(project, task) {
-  pharo(project.dir, "image_evaluate", { code: installTests(task) });
-  const selectors = testSelectors(task);
-  const text = pharo(project.dir, "test_run", {
-    methods: selectors.map((selector) => `${task.testClass}>>#${selector}`),
-    timeoutSeconds: 120,
-  });
+/** Run the grading tests; every selector the Tonel files define is expected to pass. */
+function gradeTests(project, task) {
+  const methods = task.grade.tests.flatMap((className) => testSelectors(task, className).map((selector) => `${className}>>#${selector}`));
+  if (!methods.length) return { passed: 0, expected: 0 };
+  for (const source of task.grade.packages) installPackage(project.dir, source);
+  const text = pharo(project.dir, "test_run", { methods, timeoutSeconds: 120 });
   const result = parseTestRun(text);
-  return { ...result, expected: selectors.length, solved: result.passed === selectors.length, detail: text.slice(0, 4000) };
+  return { ran: result.ran, passed: result.passed ?? 0, error: result.error, expected: methods.length, detail: text.slice(0, 4000) };
+}
+
+export async function grade(project, task) {
+  const tests = gradeTests(project, task);
+  const checks = (await task.module.check?.({ project, agentDir: project.agentDir, taskDir: task.dir })) ?? [];
+  const passed = tests.passed + checks.filter((each) => each.ok).length;
+  const expected = tests.expected + checks.length;
+  return {
+    solved: expected > 0 && passed === expected,
+    passed,
+    expected,
+    tests: { ran: tests.ran, passed: tests.passed, expected: tests.expected },
+    checks,
+    ...(tests.error && { error: tests.error }),
+    detail: tests.detail,
+  };
 }

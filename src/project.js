@@ -6,32 +6,53 @@ import { binDirectory, must, pharo, run, st } from "./exec.js";
 
 export const imageId = "eval";
 
-const exercismLoad = `Metacello new
-	baseline: 'Exercism';
-	repository: 'github://exercism/pharo-smalltalk:245d5611d7454e59f379083ac52b16ca9e8946f5/dev/src';
-	onConflictUseLoaded; onWarningLog;
-	load: #('ExercismTools').
-'loaded'`;
-
-// What the image held before any task: a run's leftovers are whatever is not in it.
-const recordBaseline = `Smalltalk at: #EvalBaseline put: (Dictionary new
-	at: #packages put: (PackageOrganizer default packages collect: [ :p | p name ]) asSet;
-	at: #classes put: (Smalltalk allClasses collect: [ :c | c name ]) asSet;
-	yourself).
+// What the image held before any task: a run's leftovers are whatever is not
+// in it. `held` keeps alive what a task's setup leaves open, such as a
+// debugger, until the next reset closes it.
+const recordBaseline = `| baseline |
+baseline := Smalltalk at: #EvalBaseline ifAbsentPut: [ Dictionary new ].
+baseline at: #packages ifAbsentPut: [ (PackageOrganizer default packages collect: [ :p | p name ]) asSet ].
+baseline at: #classes ifAbsentPut: [ (Smalltalk allClassesAndTraits collect: [ :c | c name ]) asSet ].
+baseline at: #repositories ifAbsentPut: [ IceRepository registry copy ].
+baseline at: #windows ifAbsentPut: [ World submorphs select: [ :m | m isKindOf: SystemWindow ] ].
+baseline at: #held ifAbsentPut: [ OrderedCollection new ].
 'recorded'`;
 
-const removeLeftovers = `| baseline packages classes |
+const removeLeftovers = `| baseline held windows repositories packages classes count |
 baseline := Smalltalk at: #EvalBaseline.
+held := baseline at: #held.
+held do: [ :each | (each isKindOf: StDebugger) ifTrue: [ [ each session terminate ] on: Error do: [ :error | ] ] ].
+count := held size.
+held removeAll.
+windows := World submorphs select: [ :m | (m isKindOf: SystemWindow) and: [ ((baseline at: #windows) includes: m) not ] ].
+windows do: [ :each | each delete ].
+repositories := IceRepository registry reject: [ :each | (baseline at: #repositories) identityIncludes: each ].
+repositories do: [ :each | each forget ].
+"Classes before their packages, and a trait's or a pool's users before it:
+removing a trait rebuilds every class using it, which fails once the pool
+that class shares is gone."
+classes := (Smalltalk allClassesAndTraits reject: [ :c | (baseline at: #classes) includes: c name ])
+	asSortedCollection: [ :a :b |
+		| rank |
+		rank := [ :c | c isTrait ifTrue: [ 1 ] ifFalse: [ (c inheritsFrom: SharedPool) ifTrue: [ 2 ] ifFalse: [ 0 ] ] ].
+		(rank value: a) = (rank value: b)
+			ifTrue: [ a allSuperclasses size >= b allSuperclasses size ]
+			ifFalse: [ (rank value: a) < (rank value: b) ] ].
+classes do: [ :c | c isObsolete ifFalse: [ c removeFromSystem ] ].
 packages := PackageOrganizer default packages reject: [ :p | (baseline at: #packages) includes: p name ].
 packages do: [ :p | p removeFromSystem ].
-classes := Smalltalk allClasses reject: [ :c | (baseline at: #classes) includes: c name ].
-(classes asSortedCollection: [ :a :b | a allSuperclasses size >= b allSuperclasses size ])
-	do: [ :c | c removeFromSystem ].
-(packages size + classes size) printString`;
+(count + windows size + repositories size + packages size + classes size) printString`;
 
-export function installTests(task) {
-  return `(TonelReader on: ${st(task.sourceDir)} asFileReference fileName: ${st(task.packageName)}) snapshot install.
-'installed'`;
+export function installPackage(projectDir, { name, directory }) {
+  pharo(projectDir, "image_evaluate", {
+    code: `(TonelReader on: ${st(directory)} asFileReference fileName: ${st(name)}) snapshot install.\n'installed'`,
+  });
+}
+
+/** A task's Smalltalk with its placeholders filled in, as string-literal contents. */
+export function fillIn(code, { agentDir, taskDir }) {
+  const literal = (value) => String(value).replaceAll("'", "''");
+  return code.replaceAll("{{project}}", literal(agentDir)).replaceAll("{{task}}", literal(taskDir));
 }
 
 function mounted(mountPath) {
@@ -58,11 +79,6 @@ export function prepareProject({ dir: agentDir, variant, template }) {
     must("pharo-agent", ["image", "add", imageId, "--template", template], { cwd: dir });
   }
   const started = JSON.parse(must("pharo-agent", ["image", "start", imageId], { cwd: dir, timeout: 15 * 60_000 }));
-
-  if (pharo(dir, "image_evaluate", { code: "(Smalltalk globals includesKey: #EvalBaseline) printString" }) !== "'true'") {
-    pharo(dir, "image_evaluate", { code: exercismLoad });
-    pharo(dir, "image_evaluate", { code: recordBaseline });
-  }
 
   const record = imageRecord(dir);
   const mountPath = record.mountPath ?? started.mountPath;
@@ -100,6 +116,9 @@ export function prepareProject({ dir: agentDir, variant, template }) {
     }
   }
 
+  // Recorded once the servers run, so a reset never stops what setup started.
+  pharo(dir, "image_evaluate", { code: recordBaseline });
+
   if (fresh && !variant.standaloneMcp) {
     const config = {
       ...(variant.guideInContext && { instructions: ["pharo.AGENTS.md"] }),
@@ -119,11 +138,22 @@ export function prepareProject({ dir: agentDir, variant, template }) {
   return { dir, agentDir, mountPath, projection: variant.projection, standaloneMcp: Boolean(variant.standaloneMcp) };
 }
 
-/** Put the project and the image back as setup left them, then install one task's tests. */
-export function resetForTask(project, task) {
+/**
+ * Put the project and the image back as setup left them, then set one task
+ * up: its packages, the files it puts in the project, and its setup code.
+ */
+export async function resetForTask(project, task) {
   must("git", ["checkout", "-q", "--", "."], { cwd: project.agentDir });
-  must("git", ["clean", "-qfd"], { cwd: project.agentDir });
+  // Twice forced: a checkout a task or an agent made inside the project is a
+  // Git repository of its own, which a single -f leaves in place.
+  must("git", ["clean", "-qffd"], { cwd: project.agentDir });
   const removed = Number(pharo(project.dir, "image_evaluate", { code: removeLeftovers }).replaceAll("'", ""));
-  pharo(project.dir, "image_evaluate", { code: installTests(task) });
+  for (const source of task.packages) installPackage(project.dir, source);
+  const context = { project, agentDir: project.agentDir, taskDir: task.dir };
+  await task.module.prepare?.(context);
+  if (task.setup) {
+    const code = fillIn(fs.readFileSync(path.join(task.dir, task.setup), "utf8"), context);
+    pharo(project.dir, "image_evaluate", { code });
+  }
   return { removedLeftovers: removed };
 }

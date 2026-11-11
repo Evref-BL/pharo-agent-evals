@@ -9,7 +9,7 @@
   },
   "scripts": {
     "test": "node --test",
-    "tasks": "node src/fetchExercism.js",
+    "verify": "node src/verify.js",
     "suite": "node src/suite.js",
     "report": "node src/report.js",
     "clean": "node src/clean.js"

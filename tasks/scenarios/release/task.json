@@ -1,0 +1,15 @@
+{
+  "title": "Prepare a package for release",
+  "packages": ["Eval-Text", "Eval-Text-Tests"],
+  "grade": { "packages": ["Eval-Text-Grade"], "tests": ["EvalTextGradeTest"] },
+  "draws": {
+    "test_coverage_run": ["packages", "classes", "coverage.scope.packages", "coverage.includeCoveredMethods"],
+    "method_rewrite": ["rules", "scope.packages", "confirm", "rules.name"],
+    "critique_run": ["scope.packages"],
+    "method_source_search": ["filterMode=regex", "scope.packages"],
+    "method_equivalent_search": ["scope.packages"],
+    "method_remove": [],
+    "method_compile": ["source[]"],
+    "class_create": ["superclass"]
+  }
+}

@@ -41,6 +41,28 @@ export function classifyCall(tool, input = {}) {
   return { surface: "host", name: tool };
 }
 
+// A call's arguments as a coverage reads them: every name and structure kept,
+// long text such as method source cut, so a result stays small.
+export function compactArgs(value) {
+  if (typeof value === "string") return value.length > 120 ? `${value.slice(0, 120)}…` : value;
+  if (Array.isArray(value)) return value.map(compactArgs);
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, compactArgs(v)]));
+  return value;
+}
+
+/** The JSON object a `pharo-agent pharo <tool> '<json>'` command passes, when it can be read. */
+export function cliArguments(command) {
+  const match = /pharo-agent\s+pharo\s+[\w-]+\s+'(\{.*\})'/s.exec(command) ?? /pharo-agent\s+pharo\s+[\w-]+\s+"(\{.*\})"/s.exec(command);
+  if (!match) return {};
+  try { return JSON.parse(match[1]); } catch { return {}; }
+}
+
+function argumentsOf(classified, input) {
+  if (classified.surface === "mcp") return compactArgs(input);
+  if (classified.surface === "cli") return compactArgs(cliArguments(String(input.command ?? "")));
+  return undefined;
+}
+
 function succeeded(state) {
   const inner = state.metadata?.metadata ?? state.metadata ?? {};
   if (state.status === "error" || inner.error === true) return false;
@@ -80,9 +102,11 @@ export function summarize(events) {
       const state = part.state ?? {};
       const input = state.input ?? {};
       const output = outputText(state);
+      const classified = classifyCall(part.tool, input);
       calls.push({
-        ...classifyCall(part.tool, input),
+        ...classified,
         tool: part.tool,
+        args: argumentsOf(classified, input),
         ok: succeeded(state),
         ms: (state.time?.end ?? 0) - (state.time?.start ?? 0),
         inputChars: JSON.stringify(input).length,

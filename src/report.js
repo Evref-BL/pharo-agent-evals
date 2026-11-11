@@ -3,6 +3,7 @@
 //   node src/report.js results/<suite-id>
 import fs from "node:fs";
 import path from "node:path";
+import { coverageOf } from "./coverage.js";
 
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
@@ -47,7 +48,58 @@ export function loadSuite(suiteDir) {
     }
   }
   runs.sort((a, b) => a.slug.localeCompare(b.slug) || a.repeat - b.repeat || a.variant.localeCompare(b.variant));
-  return { suite, runs };
+  // What each variant put within reach, read when the suite started; a suite
+  // from before inventories has none, and its report no coverage.
+  const inventories = {};
+  const inventoryDir = path.join(suiteDir, "inventory");
+  if (fs.existsSync(inventoryDir)) {
+    for (const file of fs.readdirSync(inventoryDir).filter((name) => name.endsWith(".json"))) {
+      inventories[path.basename(file, ".json")] = JSON.parse(fs.readFileSync(path.join(inventoryDir, file), "utf8"));
+    }
+  }
+  return { suite, runs, inventories };
+}
+
+/** Each variant's coverage over its runs, or over those of one task. */
+export function variantCoverage(inventories, variants, runs, slug) {
+  return Object.fromEntries(variants.filter((v) => inventories[v.id]).map((v) => [v.id,
+    coverageOf(inventories[v.id], runs.filter((r) => r.variant === v.id && (!slug || r.slug === slug)).map((r) => r.trace.calls))]));
+}
+
+function coverageSection(variants, coverage) {
+  const shown = variants.filter((v) => coverage[v.id]);
+  if (!shown.length) return "";
+  const names = [...new Set(shown.flatMap((v) => coverage[v.id].tools.map((tool) => tool.name)))];
+  const toolOf = (variant, name) => coverage[variant.id].tools.find((tool) => tool.name === name);
+  const anyTool = (name) => shown.map((v) => toolOf(v, name)).find(Boolean);
+  const groups = [...new Set(names.map((name) => anyTool(name).group))].sort();
+  const optionChips = (tool) => [
+    ...tool.used.map((option) => `<span class="chip used">${esc(option)}</span>`),
+    ...tool.tried.map((option) => `<span class="chip tried" title="only in calls that failed">${esc(option)}</span>`),
+    ...tool.options.filter((option) => !tool.used.includes(option) && !tool.tried.includes(option)).map((option) => `<span class="chip unused">${esc(option)}</span>`),
+    ...tool.invented.map((option) => `<span class="chip invented" title="not in the schema">${esc(option)}</span>`),
+  ].join(" ");
+  const rows = groups.map((group) => {
+    const inGroup = names.filter((name) => anyTool(name).group === group).sort();
+    return `<tr class="group"><th colspan="${2 + shown.length * 2}">${esc(group)}</th></tr>${inGroup.map((name) => {
+      const any = anyTool(name);
+      return `<tr><td><code>${esc(name)}</code>${any.exposure === "discoverable" ? " <span class=\"muted\">via tool_call</span>" : ""}</td>${shown.map((v) => {
+        const tool = toolOf(v, name);
+        if (!tool) return "<td class=\"num muted\">–</td><td></td>";
+        const state = tool.ok ? "ok" : tool.calls ? "part" : "fail";
+        return `<td class="num"><span class="pill ${state}">${tool.ok}/${tool.calls}</span></td><td class="num">${tool.used.length}/${tool.options.length}</td>`;
+      }).join("")}<td>${shown.map((v) => toolOf(v, name)).filter(Boolean).map(optionChips)[0] ?? ""}</td></tr>`;
+    }).join("")}`;
+  }).join("");
+  return `<section>
+  <h2>Coverage</h2>
+  <p>Every tool within reach of the agent, read from the running image and the server the host talks to, against what the runs used. A tool counts when a call to it succeeded, directly or through <code>tool_call</code>. An option is a property its schema offers that is not required, a value of an enumeration other than its default, or the list form of a property that takes one value or several; it counts when a call that succeeded chose it. <span class="chip used">used</span> <span class="chip tried">only in failed calls</span> <span class="chip unused">never chosen</span> <span class="chip invented">not in the schema</span></p>
+  <div class="scroll"><table class="coverage">
+    <thead><tr><th>Tool</th>${shown.map((v) => `<th class="num">${esc(v.label)}<br>calls ok</th><th class="num">options</th>`).join("")}<th>Options${shown.length > 1 ? ` <span class="muted">(${esc(shown[0].label)})</span>` : ""}</th></tr></thead>
+    <tbody>${rows}</tbody>
+  </table></div>
+  ${shown.map((v) => coverage[v.id].unknownTools.length ? `<p class="muted">${esc(v.label)} called tools it does not have: ${coverage[v.id].unknownTools.map((name) => `<code>${esc(name)}</code>`).join(", ")}.</p>` : "").join("")}
+</section>`;
 }
 
 function variantSummary(variant, runs) {
@@ -151,17 +203,20 @@ function callList(run) {
   </tbody></table></div>`;
 }
 
-export function renderReport({ suite, runs }) {
+export function renderReport({ suite, runs, inventories = {} }) {
   const variants = suite.variants;
   const tasks = suite.tasks;
   const summaries = variants.map((v) => variantSummary(v, runs));
-  const expected = variants.length * tasks.length * suite.repeats;
+  const coverage = variantCoverage(inventories, variants, runs);
+  const expected = variants.reduce((sum, v) => sum + tasks.filter((t) => t.needs !== "plugin" || !v.standaloneMcp).length, 0) * suite.repeats;
   const v = suite.versions;
   const tools = toolTable(variants, runs);
 
   const summaryRows = [
     ["Tasks solved", (s) => `<strong>${s.solved}</strong> of ${s.runs.length} <span class="muted">${percent(s.solved, s.runs.length)}</span>`],
-    ["Tests passed", (s) => `${s.testsPassed} of ${s.testsExpected} <span class="muted">${percent(s.testsPassed, s.testsExpected)}</span>`],
+    ["Checks passed", (s) => `${s.testsPassed} of ${s.testsExpected} <span class="muted">${percent(s.testsPassed, s.testsExpected)}</span>`],
+    ["Tools used", (s) => (coverage[s.variant.id] ? `<strong>${coverage[s.variant.id].toolsUsed}</strong> of ${coverage[s.variant.id].toolCount}` : "–")],
+    ["Options used", (s) => (coverage[s.variant.id] ? `<strong>${coverage[s.variant.id].optionsUsed}</strong> of ${coverage[s.variant.id].optionCount}` : "–")],
     ...metrics.map((m) => [`${m.label} <span class="muted">median, ${esc(m.unit)}</span>`,
       (s) => `${m.format(s.medians[m.key])} <span class="muted range">${s.ranges[m.key] ? `${m.format(s.ranges[m.key][0])}–${m.format(s.ranges[m.key][1])}` : ""}</span>`]),
     ["Read pharo.AGENTS.md", (s) => `${s.guideRead} of ${s.runs.length}`],
@@ -175,7 +230,10 @@ export function renderReport({ suite, runs }) {
   const perTask = tasks.map((task) => `<tr><th scope="row">${esc(task.slug)}</th>${summaries.map((s) => {
     const own = s.runs.filter((r) => r.slug === task.slug);
     const solved = own.filter((r) => r.outcome.solved).length;
+    const checks = own.length ? `${own.reduce((sum, r) => sum + (r.outcome.passed ?? 0), 0)}/${own.reduce((sum, r) => sum + (r.outcome.expected ?? 0), 0)}` : "–";
+    const reached = variantCoverage(inventories, [s.variant], runs, task.slug)[s.variant.id];
     return `<td class="num">${own.length ? `<span class="pill ${solved === own.length ? "ok" : solved ? "part" : "fail"}">${solved}/${own.length}</span>` : "–"}</td>
+      <td class="num">${checks}</td><td class="num">${reached && own.length ? `${reached.toolsUsed} · ${reached.optionsUsed}` : "–"}</td>
       <td class="num">${seconds(median(own.map((r) => r.wallMs / 1000)))}</td><td class="num">${compact(median(own.map((r) => r.trace.tokens.processedInput)))}</td>`;
   }).join("")}</tr>`).join("");
 
@@ -249,6 +307,15 @@ svg .dot:hover, svg .dot:focus { stroke-width: 3.5; outline: none; }
 .pill.fail { background: var(--bad-bg); color: var(--bad); }
 .chip { background: var(--grid); color: var(--ink-2); margin: 0 4px 4px 0; }
 .chip em { font-style: normal; color: var(--bad); }
+.chip b { font-weight: 500; color: var(--ink); }
+.chip.used { background: var(--good-bg); color: var(--good); }
+.chip.tried { background: var(--warn-bg); color: var(--warn); }
+.chip.unused { background: transparent; color: var(--ink-3); border: 1px solid var(--rule); }
+.chip.invented { background: var(--bad-bg); color: var(--bad); }
+table.coverage td { vertical-align: top; }
+tr.group th { font: 500 12px var(--font-data); color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.05em; padding-top: 16px; }
+ul.checks { margin: 0; padding-left: 18px; font-size: 13.5px; color: var(--ink-2); }
+ul.checks li.bad { color: var(--bad); }
 code { font: 12.5px var(--font-data); }
 code.clip { display: block; max-width: 34ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
 tr.bad td { background: var(--bad-bg); }
@@ -272,7 +339,7 @@ details .body { padding: 10px 4px 18px; display: grid; gap: 10px; }
 <header>
   <div class="eyebrow">pharo-agent-evals · suite ${esc(suite.id)}</div>
   <h1>${esc(suite.title ?? variants.map((x) => x.label).join(" vs "))}</h1>
-  <p>${plural(tasks.length, "Exercism task")} from the Pharo track, ${plural(suite.repeats, "run")} of each per variant. A run is solved when every original test passes once reinstalled; what the agent says does not count.</p>
+  <p>${plural(tasks.length, "task")}, ${plural(suite.repeats, "run")} of each per variant. A run is solved when every hidden check passes once the agent has stopped: grading tests installed only then, and checks on the files it was asked to write. What the agent says does not count.</p>
   <div class="setup">
     <span>model <b>${esc(v.model)}</b> ${esc(v.modelDetails?.parameter_size ?? "")} ${esc(v.modelDetails?.quantization_level ?? "")}</span>
     <span>pharo-agent <b>${esc(v.pharoAgent)}</b></span><span>OpenCode <b>${esc(versionOf(v.opencode))}</b></span>
@@ -299,11 +366,13 @@ details .body { padding: 10px 4px 18px; display: grid; gap: 10px; }
     ${metrics.filter((m) => m.chart).map((m) => `<figure><figcaption>${esc(m.label)} <span>${esc(m.unit)}</span></figcaption>${stripChart(m, tasks, variants, runs)}</figure>`).join("")}
   </div>
   <div class="scroll"><table>
-    <thead><tr><th>Task</th>${variants.map((x, j) => `<th class="num" colspan="3"><span class="head-key"><i class="key s${j + 1}"></i>${esc(x.label)}</span></th>`).join("")}</tr>
-    <tr><th></th>${variants.map(() => "<th class=\"num\">solved</th><th class=\"num\">time</th><th class=\"num\">tokens in</th>").join("")}</tr></thead>
+    <thead><tr><th>Task</th>${variants.map((x, j) => `<th class="num" colspan="5"><span class="head-key"><i class="key s${j + 1}"></i>${esc(x.label)}</span></th>`).join("")}</tr>
+    <tr><th></th>${variants.map(() => "<th class=\"num\">solved</th><th class=\"num\">checks</th><th class=\"num\">tools · options</th><th class=\"num\">time</th><th class=\"num\">tokens in</th>").join("")}</tr></thead>
     <tbody>${perTask}</tbody>
   </table></div>
 </section>
+
+${coverageSection(variants, coverage)}
 
 <section>
   <h2>Tools used</h2>
@@ -322,7 +391,7 @@ details .body { padding: 10px 4px 18px; display: grid; gap: 10px; }
 <section>
   <h2>Every run</h2>
   <div>
-    <div class="runs-head"><span>Task</span><span>Variant</span><span>#</span><span>Tests</span><span class="wide">Time</span><span class="wide">Tokens in</span><span class="wide">Steps</span><span>Calls</span></div>
+    <div class="runs-head"><span>Task</span><span>Variant</span><span>#</span><span>Checks</span><span class="wide">Time</span><span class="wide">Tokens in</span><span class="wide">Steps</span><span>Calls</span></div>
     ${runs.map((run) => {
       const j = variants.findIndex((x) => x.id === run.variant);
       const o = run.outcome;
@@ -334,8 +403,12 @@ details .body { padding: 10px 4px 18px; display: grid; gap: 10px; }
           <div class="setup"><span>peak context <b>${compact(run.trace.tokens.peakContext)}</b></span><span>output <b>${compact(run.trace.tokens.output)}</b></span>
             <span>in tools <b>${seconds(run.trace.toolMs / 1000)}</b></span><span>guide read <b>${run.trace.guideRead ? "yes" : "no"}</b></span>
             <span>ran tests <b>${run.trace.agentRanTests ? "yes" : "no"}</b></span><span>files left <b>${run.projectChanges?.length ?? 0}</b></span>
-            <span>leftovers removed before <b>${run.reset?.removedLeftovers ?? 0}</b></span></div>
+            <span>leftovers removed before <b>${run.reset?.removedLeftovers ?? 0}</b></span>
+            ${run.coverage ? `<span>tools used <b>${run.coverage.toolsUsed}</b> of ${run.coverage.toolCount}</span><span>options used <b>${run.coverage.optionsUsed}</b> of ${run.coverage.optionCount}</span>` : ""}</div>
+          ${run.coverage ? `<p>${Object.entries(run.coverage.tools).map(([name, tool]) => `<span class="chip">${esc(name)}${tool.used.length ? ` <b>${esc(tool.used.join(" "))}</b>` : ""}${tool.ok < tool.calls ? ` <em>${tool.calls - tool.ok} failed</em>` : ""}</span>`).join(" ")}</p>` : ""}
+          ${o.checks?.length ? `<ul class="checks">${o.checks.map((c) => `<li class="${c.ok ? "" : "bad"}">${c.ok ? "passed" : "failed"}: ${esc(c.name)}</li>`).join("")}</ul>` : ""}
           ${o.error ? `<p class="final">${esc(o.error)}</p>` : ""}
+          ${!o.solved && o.detail ? `<p class="final">${esc(o.detail)}</p>` : ""}
           ${callList(run)}
           <h3>The agent's last words</h3>
           <div class="final">${esc(run.trace.finalText || "(none)")}</div>

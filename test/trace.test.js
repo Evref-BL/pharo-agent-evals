@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
-import { classifyCall, parseEvents, summarize } from "../src/trace.js";
+import { classifyCall, cliArguments, compactArgs, parseEvents, summarize } from "../src/trace.js";
 
 const fixture = (name) => fs.readFileSync(new URL(`fixtures/${name}`, import.meta.url), "utf8");
 
@@ -33,4 +33,19 @@ test("the smoke run reads as it happened", () => {
   assert.equal(summary.tokens.peakContext, 260 + 10904);
   assert.equal(summary.tokens.output, 2091);
   assert.ok(summary.tokens.processedInput > summary.tokens.newInput);
+});
+
+test("a Pharo tool call keeps its arguments, long text cut", () => {
+  const source = `foo\n${"\t^ 1".repeat(100)}`;
+  const events = [{ type: "tool_use", part: { tool: "pharo_method_compile", state: { status: "completed", input: { class: "A", source, side: "class" }, output: "ok" } } }];
+  const [call] = summarize(events).calls;
+  assert.equal(call.name, "method_compile");
+  assert.equal(call.args.side, "class");
+  assert.ok(call.args.source.length < source.length);
+  assert.deepEqual(compactArgs({ scope: { packages: ["P"] } }), { scope: { packages: ["P"] } });
+});
+
+test("a pharo-agent command's JSON argument is read when it can be", () => {
+  assert.deepEqual(cliArguments(`pharo-agent pharo class_get '{"name":"A","includeComment":true}'`), { name: "A", includeComment: true });
+  assert.deepEqual(cliArguments("pharo-agent pharo class_get --name A"), {});
 });

@@ -1,18 +1,21 @@
 // Runs every task under every variant, k times, and writes one result per run.
 // A suite resumes: a run whose result exists is not run again.
 //
-//   node src/suite.js --suite <id> [--variants pifs,nopifs] [--tasks leap,clock]
+//   node src/suite.js --suite <id> [--variants mcp,plugin-mcp] [--tasks refactor,history]
 //                     [--repeats 3] [--model qwen3-coder-64k] [--timeout 900]
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
+import { runCoverage } from "./coverage.js";
 import { grade } from "./grade.js";
-import { must, repoRoot, run, runEnvironment } from "./exec.js";
+import { mountsProjections, must, repoRoot, run, runEnvironment } from "./exec.js";
 import { declaredImages, deleteImage } from "./images.js";
+import { inventoryFor } from "./inventory.js";
 import { imageId, prepareProject, resetForTask } from "./project.js";
 import { writeReport } from "./report.js";
+import { loadTasks, runsUnder } from "./tasks.js";
 import { parseEvents, summarize } from "./trace.js";
 import { variants } from "./variants.js";
 
@@ -20,7 +23,8 @@ const { values: options } = parseArgs({
   options: {
     suite: { type: "string" },
     title: { type: "string" },
-    variants: { type: "string", default: Object.keys(variants).join(",") },
+    // A projection is mounted only when asked for: see without-fuse-t.cjs.
+    variants: { type: "string", default: Object.values(variants).filter((v) => mountsProjections || !v.projection).map((v) => v.id).join(",") },
     tasks: { type: "string" },
     repeats: { type: "string", default: "3" },
     model: { type: "string", default: "qwen3-coder-64k" },
@@ -34,20 +38,6 @@ const suiteId = options.suite ?? new Date().toISOString().slice(0, 16).replace(/
 const suiteDir = path.join(repoRoot, "results", suiteId);
 const repeats = Number(options.repeats);
 const timeoutMs = Number(options.timeout) * 1000;
-
-function loadTasks() {
-  const root = path.join(repoRoot, "tasks", "exercism");
-  const wanted = options.tasks?.split(",");
-  return fs.readdirSync(root).filter((slug) => !wanted || wanted.includes(slug)).sort().map((slug) => {
-    const dir = path.join(root, slug);
-    return {
-      slug,
-      ...JSON.parse(fs.readFileSync(path.join(dir, "task.json"), "utf8")),
-      prompt: fs.readFileSync(path.join(dir, "prompt.md"), "utf8"),
-      sourceDir: path.join(dir, "src"),
-    };
-  });
-}
 
 // OpenCode reads nothing of the user's: its config, data and state live in the work directory.
 function hostEnvironment() {
@@ -104,8 +94,10 @@ function runAgent({ project, prompt, env, outDir }) {
 }
 
 async function main() {
-  const tasks = loadTasks();
+  const tasks = await loadTasks({ wanted: options.tasks?.split(",") });
   const chosen = options.variants.split(",").map((id) => variants[id] ?? (() => { throw new Error(`unknown variant ${id}`); })());
+  const refused = chosen.filter((variant) => variant.projection && !mountsProjections);
+  if (refused.length) throw new Error(`${refused.map((v) => v.id).join(", ")} mount a projection; set PHARO_EVALS_PROJECTION=1 to run them`);
   fs.mkdirSync(suiteDir, { recursive: true });
   const env = hostEnvironment();
   const suiteFile = path.join(suiteDir, "suite.json");
@@ -122,14 +114,20 @@ async function main() {
     fs.writeFileSync(suiteFile, `${JSON.stringify({
       id: suiteId, title: options.title, started: new Date().toISOString(), repeats, timeoutSeconds: timeoutMs / 1000,
       template: options.template, versions: versions(),
-      variants: chosen, tasks: tasks.map(({ id, slug, packageName, testClass, source }) => ({ id, slug, packageName, testClass, source })),
+      variants: chosen, tasks: tasks.map(({ id, slug, title, needs, draws }) => ({ id, slug, title, needs, draws })),
     }, null, 2)}\n`);
   }
 
   const projects = {};
+  const inventories = {};
+  const prepare = (variant) => prepareProject({ dir: path.join(options.work, "projects", variant.id), variant, template: options.template });
+  fs.mkdirSync(path.join(suiteDir, "inventory"), { recursive: true });
   for (const variant of chosen) {
     console.log(`preparing ${variant.id}`);
-    projects[variant.id] = prepareProject({ dir: path.join(options.work, "projects", variant.id), variant, template: options.template });
+    projects[variant.id] = prepare(variant);
+    // What the agent can reach is read from the running image, once per suite.
+    inventories[variant.id] = await inventoryFor(projects[variant.id], variant);
+    fs.writeFileSync(path.join(suiteDir, "inventory", `${variant.id}.json`), `${JSON.stringify(inventories[variant.id], null, 2)}\n`);
   }
 
   // Variants alternate inside each task and repeat, so a drift over the
@@ -137,34 +135,39 @@ async function main() {
   for (let repeat = 1; repeat <= repeats; repeat += 1) {
     for (const task of tasks) {
       for (const variant of chosen) {
+        if (!runsUnder(task, variant)) continue;
         const outDir = path.join(suiteDir, "runs", variant.id, task.slug, String(repeat));
         if (fs.existsSync(path.join(outDir, "result.json"))) continue;
         fs.mkdirSync(outDir, { recursive: true });
-        const project = projects[variant.id];
-        const reset = resetForTask(project, task);
+        // Again before every run: an image an agent made exit is started afresh.
+        const project = prepare(variant);
+        const reset = await resetForTask(project, task);
         const agent = await runAgent({ project, prompt: task.prompt, env, outDir });
-        // An image the agent added outlives the reset, which only restores plexus.json.
-        const agentImages = declaredImages(project.dir).filter((id) => id !== imageId);
-        for (const id of agentImages) deleteImage(project.dir, id);
         // An agent that escaped its project could read or write the tasks themselves.
         const touched = run("git", ["status", "--porcelain", "--", "tasks"], { cwd: repoRoot }).stdout.trim();
         if (touched) throw new Error(`the run in ${outDir} changed the harness's tasks:\n${touched}`);
         const trace = summarize(parseEvents(fs.readFileSync(path.join(outDir, "events.jsonl"), "utf8")));
         let outcome;
         try {
-          outcome = grade(project, task);
+          outcome = await grade(project, task);
         } catch (error) {
           outcome = { solved: false, error: String(error.message ?? error).slice(0, 2000) };
         }
+        // An image the agent added outlives the reset, which only restores plexus.json.
+        // Graded first, since a check may need to look into it.
+        const agentImages = declaredImages(project.dir).filter((id) => id !== imageId);
+        for (const id of agentImages) deleteImage(project.dir, id);
         const projectChanges = must("git", ["status", "--porcelain"], { cwd: project.agentDir }).trim().split("\n").filter(Boolean);
+        const coverage = runCoverage(inventories[variant.id], trace.calls);
         const result = {
           suite: suiteId, variant: variant.id, task: task.id, slug: task.slug, repeat,
-          finished: new Date().toISOString(), ...agent, reset, outcome, projectChanges, agentImages, trace,
+          finished: new Date().toISOString(), ...agent, reset, outcome, projectChanges, agentImages, trace, coverage,
         };
         fs.writeFileSync(path.join(outDir, "result.json"), `${JSON.stringify(result, null, 2)}\n`);
         console.log(`${variant.id} ${task.slug} #${repeat}: ${outcome.solved ? "solved" : "failed"}`
           + ` ${outcome.passed ?? "?"}/${outcome.expected ?? "?"} in ${Math.round(agent.wallMs / 1000)}s,`
-          + ` ${trace.steps} steps, ${trace.tokens.processedInput} tokens in${agent.timedOut ? ", timed out" : ""}`);
+          + ` ${trace.steps} steps, ${trace.tokens.processedInput} tokens in,`
+          + ` ${coverage.toolsUsed} tools and ${coverage.optionsUsed} options${agent.timedOut ? ", timed out" : ""}`);
         writeReport(suiteDir);
       }
     }

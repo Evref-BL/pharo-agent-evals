@@ -1,0 +1,12 @@
+{
+  "title": "Recover changes from the history",
+  "packages": ["Eval-Ledger"],
+  "setup": "setup.st",
+  "grade": { "packages": ["Eval-Ledger-Grade"], "tests": ["EvalLedgerGradeTest"] },
+  "draws": {
+    "history_file_list": ["directoryPath"],
+    "history_entry_list": ["newestFirst", "historyFile", "directoryPath", "codeChangesOnly"],
+    "history_entry_revert": ["indexes", "confirm"],
+    "history_entry_apply": ["historyFile", "directoryPath", "indexes", "confirm"]
+  }
+}

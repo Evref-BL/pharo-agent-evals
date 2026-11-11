@@ -1,0 +1,18 @@
+{
+  "title": "Version a package with Git",
+  "packages": [{ "name": "Eval-Notes", "from": "fixture/notes-v1/src" }, "Eval-Notes-Tests", "Eval-Tags"],
+  "setup": "setup.st",
+  "grade": { "packages": ["Eval-Notes-Grade"], "tests": ["EvalNotesGradeTest"] },
+  "draws": {
+    "repository_attach": ["location", "subdirectory", "packages"],
+    "repository_search": ["package"],
+    "repository_change_list": [],
+    "repository_change_discard": [],
+    "repository_reload": [],
+    "repository_update": ["addPackages"],
+    "repository_commit": [],
+    "repository_identity_verify": ["isModified", "packages"],
+    "repository_create": ["location", "subdirectory", "packages"],
+    "repository_export": []
+  }
+}

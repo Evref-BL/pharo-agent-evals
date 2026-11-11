@@ -8,14 +8,23 @@ with a number instead of an impression.
 A suite runs every task under every variant, several times. A run is an
 OpenCode session, headless, against a model served by Ollama, in a project
 `pharo-agent init` set up, with an image of its own. When the agent stops,
-the task's original tests are reinstalled and run; that is the result. The
-OpenCode event stream gives the rest: steps, tokens, time, and every tool
-call with the surface it went through.
+the task's hidden grading tests are installed and run, and its checks look at
+the files it was asked to write; that is the result. The OpenCode event
+stream gives the rest: steps, tokens, time, and every tool call with the
+surface it went through and the options it chose.
+
+The tasks are a handful of small Pharo jobs chosen so that, together, they
+bring out every tool the agent can reach and as many of each tool's options
+as one job can ask for: see `notes/a-small-eval-suite.md` in the workspace.
+Coverage is counted against what the running image and the plugin's server
+say they offer, read when a suite starts, never against a list kept here.
 
 ## Requirements
 
-- macOS with [fuse-t](https://www.fuse-t.org/) for the variants with a source
-  projection, and Pharo Launcher, as for pharo-agent itself.
+- Pharo Launcher, as for pharo-agent itself. The harness mounts no source
+  projection: every `pharo-agent` it or an agent starts sees a Mac without
+  fuse-t (`src/without-fuse-t.cjs`). `PHARO_EVALS_PROJECTION=1` lifts that for
+  the variants that need a projection, which also need fuse-t.
 - [Ollama](https://ollama.com/) and [OpenCode](https://opencode.ai/):
   `brew install ollama opencode`, then `brew services start ollama`.
 - A model with tool calling, and a context large enough for an agent:
@@ -29,9 +38,9 @@ call with the surface it went through.
 
 ```sh
 npm install
-npm run tasks                    # fetch the Exercism tasks at the pinned commit
-npm run suite -- --suite pifs-1 --title "With and without PIFS"
-npm run report -- results/pifs-1
+npm run verify                   # each grader fails the starting state and passes the reference solution
+npm run suite -- --suite small-1 --variants mcp --repeats 1 --title "MCP alone"
+npm run report -- results/small-1
 ```
 
 `--variants`, `--tasks`, `--repeats`, `--model` and `--timeout` narrow or
@@ -53,8 +62,12 @@ The agent still runs shell commands on this machine.
 ## Layout
 
 - `src/suite.js` runs a suite; `src/project.js` sets up and resets a
-  variant's project and image; `src/grade.js` decides a run's result.
+  variant's project and image; `src/grade.js` decides a run's result;
+  `src/verify.js` holds each grader against its task's reference solution.
 - `src/trace.js` reads an OpenCode event stream into numbers.
+- `src/inventory.js` reads what a variant puts within reach;
+  `src/coverage.js` sets a run's calls against it.
 - `src/report.js` renders a suite as one HTML page.
 - `src/variants.js` defines what each variant changes.
-- `tasks/` holds the tasks; `src/fetchExercism.js` writes the Exercism ones.
+- `tasks/scenarios/` holds the tasks; `src/tasks.js` says what a task
+  directory holds.
