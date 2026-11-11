@@ -39,6 +39,8 @@ export function check({ agentDir }) {
         && !file("HEAD", "src/Eval-Notes/EvalNotebook.class.st").includes("experiment") },
     { name: "notes: nothing left uncommitted", ok: git(notes, "status", "--porcelain") === "" },
     { name: "tags: Eval-Tags written under tags/src", ok: fs.existsSync(path.join(tags, "src", "Eval-Tags", "EvalTag.class.st")) },
-    { name: "tags: a Git repository with nothing committed", ok: git(tags, "rev-parse", "--git-dir") !== undefined && !git(tags, "rev-parse", "--verify", "-q", "HEAD") },
+    // tags sits inside the agent's project, itself a repository, which Git would answer for.
+    { name: "tags: a Git repository with nothing committed",
+      ok: fs.existsSync(tags) && git(tags, "rev-parse", "--show-toplevel") === fs.realpathSync(tags) && !git(tags, "rev-parse", "--verify", "-q", "HEAD") },
   ];
 }

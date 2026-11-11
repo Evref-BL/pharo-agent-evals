@@ -2,7 +2,7 @@
 // between runs, so a run never sees what an earlier run left behind.
 import fs from "node:fs";
 import path from "node:path";
-import { binDirectory, must, pharo, run, st } from "./exec.js";
+import { binDirectory, mountsProjections, must, pharo, run, runEnvironment, st } from "./exec.js";
 
 export const imageId = "eval";
 
@@ -123,7 +123,13 @@ export function prepareProject({ dir: agentDir, variant, template }) {
     const config = {
       ...(variant.guideInContext && { instructions: ["pharo.AGENTS.md"] }),
       ...(variant.mcpServer && {
-        mcp: { pharo: { type: "local", command: [path.join(binDirectory, "pharo-agent"), "mcp"], enabled: true, codemode: false } },
+        mcp: {
+          pharo: {
+            type: "local", command: [path.join(binDirectory, "pharo-agent"), "mcp"], enabled: true, codemode: false,
+            // Said again here, so the server mounts nothing whatever OpenCode passes on.
+            ...(!mountsProjections && { environment: { NODE_OPTIONS: runEnvironment().NODE_OPTIONS } }),
+          },
+        },
       }),
     };
     if (Object.keys(config).length) {
