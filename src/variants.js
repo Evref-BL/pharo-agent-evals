@@ -5,7 +5,29 @@
 // guideInContext: whether the project's OpenCode config loads pharo.AGENTS.md
 //   into every session (`instructions`), instead of leaving the agent to
 //   follow the AGENTS.md line that says to read it.
+// mcpServer: whether the project's OpenCode config registers the plugin's
+//   MCP server, `pharo-agent mcp`, so the image tools are the agent's own tools.
+// standaloneMcp: Pharo MCP alone. The image serves MCP on this port and the
+//   agent's project is what `pharo-mcp install --host opencode` leaves: no
+//   plugin, no PLexus, no projection. The harness still makes and resets the
+//   image through the plugin, in a project the agent never sees.
 export const variants = {
+  mcp: {
+    id: "mcp",
+    label: "MCP alone",
+    description: "One image serving Pharo MCP on port 4000, and a project set up by pharo-mcp install --host opencode: the image tools are the agent's own tools, with no plugin, PLexus or projection.",
+    projection: false,
+    guideInContext: false,
+    standaloneMcp: { port: 4000 },
+  },
+  "plugin-mcp": {
+    id: "plugin-mcp",
+    label: "Plugin MCP server",
+    description: "The plugin's MCP server, pharo-agent mcp, registered in the project's OpenCode config, with the projection stopped.",
+    projection: false,
+    guideInContext: false,
+    mcpServer: true,
+  },
   pifs: {
     id: "pifs",
     label: "PIFS",

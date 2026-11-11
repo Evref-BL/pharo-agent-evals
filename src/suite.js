@@ -87,7 +87,9 @@ function runAgent({ project, prompt, env, outDir }) {
     const child = spawn("opencode", ["run", "--standalone", "--auto", "--archived", "--format", "json",
       "-m", `ollama/${options.model}`, prompt], {
       // OpenCode takes its project from PWD, which a child inherits unless told.
-      cwd: project.dir, env: { ...env, PWD: project.dir }, stdio: ["ignore", events, errors],
+      // Pharo MCP alone leaves the agent no pharo-agent on its PATH.
+      cwd: project.agentDir, env: { ...env, PWD: project.agentDir, ...(project.standaloneMcp && { PATH: process.env.PATH }) },
+      stdio: ["ignore", events, errors],
     });
     let timedOut = false;
     const timer = setTimeout(() => { timedOut = true; child.kill("SIGTERM"); }, timeoutMs);
@@ -141,7 +143,7 @@ async function main() {
         } catch (error) {
           outcome = { solved: false, error: String(error.message ?? error).slice(0, 2000) };
         }
-        const projectChanges = must("git", ["status", "--porcelain"], { cwd: project.dir }).trim().split("\n").filter(Boolean);
+        const projectChanges = must("git", ["status", "--porcelain"], { cwd: project.agentDir }).trim().split("\n").filter(Boolean);
         const result = {
           suite: suiteId, variant: variant.id, task: task.id, slug: task.slug, repeat,
           finished: new Date().toISOString(), ...agent, reset, outcome, projectChanges, trace,

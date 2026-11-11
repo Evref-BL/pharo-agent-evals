@@ -2,7 +2,7 @@
 // between runs, so a run never sees what an earlier run left behind.
 import fs from "node:fs";
 import path from "node:path";
-import { must, pharo, run, st } from "./exec.js";
+import { binDirectory, must, pharo, run, st } from "./exec.js";
 
 export const imageId = "eval";
 
@@ -47,7 +47,9 @@ function imageRecord(dir) {
  * Make sure the variant's project exists, its image runs, and the source
  * projection is mounted exactly when the variant says so.
  */
-export function prepareProject({ dir, variant, template }) {
+export function prepareProject({ dir: agentDir, variant, template }) {
+  // Pharo MCP alone: the image lives in a plugin project the agent never sees.
+  const dir = variant.standaloneMcp ? path.join(path.dirname(path.dirname(agentDir)), "images", variant.id) : agentDir;
   const fresh = !fs.existsSync(path.join(dir, "plexus.json"));
   if (fresh) {
     fs.mkdirSync(dir, { recursive: true });
@@ -75,23 +77,52 @@ export function prepareProject({ dir, variant, template }) {
     throw new Error(`${variant.id}: the projection at ${mountPath} would not stop`);
   }
 
-  if (fresh) {
-    if (variant.guideInContext) {
+  if (variant.standaloneMcp) {
+    const { port } = variant.standaloneMcp;
+    // Answers the server already on the port when the image has one.
+    pharo(dir, "image_evaluate", { code: `MCP startOnPort: ${port}. 'started'` });
+    if (run("nc", ["-z", "127.0.0.1", String(port)]).status !== 0) {
+      throw new Error(`${variant.id}: nothing listens on port ${port}`);
+    }
+    if (!fs.existsSync(path.join(agentDir, "opencode.json"))) {
+      fs.mkdirSync(agentDir, { recursive: true });
+      must("git", ["init", "-q", "-b", "main"], { cwd: agentDir });
+      must("pharo-mcp", ["install", "--host", "opencode"], { cwd: agentDir });
+      const configFile = path.join(agentDir, "opencode.json");
+      const config = JSON.parse(fs.readFileSync(configFile, "utf8"));
+      config.mcp.pharo.url = `http://127.0.0.1:${port}`;
+      // OpenCode 2 otherwise hides MCP tools inside its JavaScript execute
+      // tool, where a model has to search for them before it can call one.
+      config.mcp.pharo.codemode = false;
+      fs.writeFileSync(configFile, `${JSON.stringify(config, null, 2)}\n`);
+      must("git", ["add", "-A"], { cwd: agentDir });
+      must("git", ["-c", "user.name=eval", "-c", "user.email=eval@localhost", "commit", "-q", "-m", "project as pharo-mcp install left it"], { cwd: agentDir });
+    }
+  }
+
+  if (fresh && !variant.standaloneMcp) {
+    const config = {
+      ...(variant.guideInContext && { instructions: ["pharo.AGENTS.md"] }),
+      ...(variant.mcpServer && {
+        mcp: { pharo: { type: "local", command: [path.join(binDirectory, "pharo-agent"), "mcp"], enabled: true } },
+      }),
+    };
+    if (Object.keys(config).length) {
       fs.writeFileSync(path.join(dir, "opencode.json"), `${JSON.stringify({
-        $schema: "https://opencode.ai/config.json", instructions: ["pharo.AGENTS.md"],
+        $schema: "https://opencode.ai/config.json", ...config,
       }, null, 2)}\n`);
     }
     fs.appendFileSync(path.join(dir, ".git", "info", "exclude"), ".pharo-agent/\n.plexus/\n");
     must("git", ["add", "-A"], { cwd: dir });
     must("git", ["-c", "user.name=eval", "-c", "user.email=eval@localhost", "commit", "-q", "-m", "project as init left it"], { cwd: dir });
   }
-  return { dir, mountPath, projection: variant.projection };
+  return { dir, agentDir, mountPath, projection: variant.projection, standaloneMcp: Boolean(variant.standaloneMcp) };
 }
 
 /** Put the project and the image back as setup left them, then install one task's tests. */
 export function resetForTask(project, task) {
-  must("git", ["checkout", "-q", "--", "."], { cwd: project.dir });
-  must("git", ["clean", "-qfd"], { cwd: project.dir });
+  must("git", ["checkout", "-q", "--", "."], { cwd: project.agentDir });
+  must("git", ["clean", "-qfd"], { cwd: project.agentDir });
   const removed = Number(pharo(project.dir, "image_evaluate", { code: removeLeftovers }).replaceAll("'", ""));
   pharo(project.dir, "image_evaluate", { code: installTests(task) });
   return { removedLeftovers: removed };
