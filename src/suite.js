@@ -10,7 +10,8 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { grade } from "./grade.js";
 import { must, repoRoot, run, runEnvironment } from "./exec.js";
-import { prepareProject, resetForTask } from "./project.js";
+import { declaredImages, deleteImage } from "./images.js";
+import { imageId, prepareProject, resetForTask } from "./project.js";
 import { writeReport } from "./report.js";
 import { parseEvents, summarize } from "./trace.js";
 import { variants } from "./variants.js";
@@ -142,6 +143,9 @@ async function main() {
         const project = projects[variant.id];
         const reset = resetForTask(project, task);
         const agent = await runAgent({ project, prompt: task.prompt, env, outDir });
+        // An image the agent added outlives the reset, which only restores plexus.json.
+        const agentImages = declaredImages(project.dir).filter((id) => id !== imageId);
+        for (const id of agentImages) deleteImage(project.dir, id);
         // An agent that escaped its project could read or write the tasks themselves.
         const touched = run("git", ["status", "--porcelain", "--", "tasks"], { cwd: repoRoot }).stdout.trim();
         if (touched) throw new Error(`the run in ${outDir} changed the harness's tasks:\n${touched}`);
@@ -155,7 +159,7 @@ async function main() {
         const projectChanges = must("git", ["status", "--porcelain"], { cwd: project.agentDir }).trim().split("\n").filter(Boolean);
         const result = {
           suite: suiteId, variant: variant.id, task: task.id, slug: task.slug, repeat,
-          finished: new Date().toISOString(), ...agent, reset, outcome, projectChanges, trace,
+          finished: new Date().toISOString(), ...agent, reset, outcome, projectChanges, agentImages, trace,
         };
         fs.writeFileSync(path.join(outDir, "result.json"), `${JSON.stringify(result, null, 2)}\n`);
         console.log(`${variant.id} ${task.slug} #${repeat}: ${outcome.solved ? "solved" : "failed"}`
