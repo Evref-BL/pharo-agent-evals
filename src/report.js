@@ -21,6 +21,8 @@ const compact = (n) => {
   return Number.isInteger(n) ? String(n) : n.toFixed(1);
 };
 const seconds = (s) => (Number.isFinite(s) ? (s >= 90 ? `${(s / 60).toFixed(1)} min` : `${Math.round(s)} s`) : "–");
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const versionOf = (text) => /\d+(\.\d+)+/.exec(String(text ?? ""))?.[0] ?? String(text ?? "");
 const percent = (part, whole) => (whole ? `${Math.round((100 * part) / whole)}%` : "–");
 
 export const metrics = [
@@ -270,11 +272,11 @@ details .body { padding: 10px 4px 18px; display: grid; gap: 10px; }
 <header>
   <div class="eyebrow">pharo-agent-evals · suite ${esc(suite.id)}</div>
   <h1>${esc(suite.title ?? variants.map((x) => x.label).join(" vs "))}</h1>
-  <p>${tasks.length} Exercism tasks from the Pharo track, ${suite.repeats} runs each per variant. A run is solved when every original test passes once reinstalled; what the agent says does not count.</p>
+  <p>${plural(tasks.length, "Exercism task")} from the Pharo track, ${plural(suite.repeats, "run")} of each per variant. A run is solved when every original test passes once reinstalled; what the agent says does not count.</p>
   <div class="setup">
     <span>model <b>${esc(v.model)}</b> ${esc(v.modelDetails?.parameter_size ?? "")} ${esc(v.modelDetails?.quantization_level ?? "")}</span>
-    <span>pharo-agent <b>${esc(v.pharoAgent)}</b></span><span>OpenCode <b>${esc(v.opencode)}</b></span>
-    <span>${esc(v.ollama)}</span><span>${esc(suite.template)}</span><span>${esc(v.machine)}</span>
+    <span>pharo-agent <b>${esc(v.pharoAgent)}</b></span><span>OpenCode <b>${esc(versionOf(v.opencode))}</b></span>
+    <span>Ollama <b>${esc(versionOf(v.ollama))}</b></span><span>${esc(suite.template)}</span><span>${esc(v.machine)}</span>
     <span>timeout <b>${seconds(suite.timeoutSeconds)}</b></span><span>started <b>${esc(suite.started.slice(0, 16).replace("T", " "))}</b> UTC</span>
   </div>
   ${runs.length < expected ? `<div class="progress">In progress: ${runs.length} of ${expected} runs finished.</div>` : ""}
