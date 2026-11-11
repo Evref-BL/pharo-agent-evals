@@ -31,7 +31,7 @@ export const variants = {
   "plugin-mcp": {
     id: "plugin-mcp",
     label: "Plugin MCP server",
-    description: "The plugin's MCP server, pharo-agent mcp, registered in the project's OpenCode config, with the projection stopped.",
+    description: "The plugin's MCP server, pharo-agent mcp, registered in the project's OpenCode config with code mode off, and the projection stopped: what Claude Code users get, on OpenCode.",
     projection: false,
     guideInContext: false,
     mcpServer: true,

@@ -104,7 +104,7 @@ export function prepareProject({ dir: agentDir, variant, template }) {
     const config = {
       ...(variant.guideInContext && { instructions: ["pharo.AGENTS.md"] }),
       ...(variant.mcpServer && {
-        mcp: { pharo: { type: "local", command: [path.join(binDirectory, "pharo-agent"), "mcp"], enabled: true } },
+        mcp: { pharo: { type: "local", command: [path.join(binDirectory, "pharo-agent"), "mcp"], enabled: true, codemode: false } },
       }),
     };
     if (Object.keys(config).length) {
