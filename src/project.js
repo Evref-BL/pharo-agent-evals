@@ -142,7 +142,9 @@ export function prepareProject({ dir: agentDir, variant, template }) {
           pharo: {
             type: "local", command: [path.join(binDirectory, "pharo-agent"), "mcp"], enabled: true, codemode: false,
             // Said again here, so the server mounts nothing whatever OpenCode passes on.
-            ...(!mountsProjections && { environment: { NODE_OPTIONS: runEnvironment().NODE_OPTIONS } }),
+            ...(!mountsProjections && {
+              environment: { NODE_OPTIONS: runEnvironment().NODE_OPTIONS, PHARO_AGENT_PROJECTION: "off" },
+            }),
           },
         },
       }),

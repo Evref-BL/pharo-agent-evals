@@ -13,9 +13,17 @@ export const binDirectory = path.join(repoRoot, "node_modules", ".bin");
 export const mountsProjections = process.env.PHARO_EVALS_PROJECTION === "1";
 const withoutFuseT = path.join(repoRoot, "src", "without-fuse-t.cjs");
 
+// The pinned plugin, 0.16.0, mounts only where it finds fuse-t, which the
+// preload hides; later ones mount wherever PIFS has a daemon unless told off.
 export function runEnvironment(extra = {}) {
   const nodeOptions = [process.env.NODE_OPTIONS, !mountsProjections && `--require=${withoutFuseT}`].filter(Boolean).join(" ");
-  return { ...process.env, PATH: `${binDirectory}:${process.env.PATH}`, ...(nodeOptions && { NODE_OPTIONS: nodeOptions }), ...extra };
+  return {
+    ...process.env,
+    PATH: `${binDirectory}:${process.env.PATH}`,
+    ...(nodeOptions && { NODE_OPTIONS: nodeOptions }),
+    ...(!mountsProjections && { PHARO_AGENT_PROJECTION: "off" }),
+    ...extra,
+  };
 }
 
 export function run(command, args, { cwd, env, input, timeout } = {}) {
