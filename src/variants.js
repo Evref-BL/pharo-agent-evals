@@ -47,7 +47,7 @@ export const variants = {
   nopifs: {
     id: "nopifs",
     label: "No PIFS",
-    description: "The same as on a platform without fuse-t: no projection, image tools through the CLI only.",
+    description: "The same as with PHARO_AGENT_PROJECTION=off: no projection, image tools through the CLI only.",
     projection: false,
     guideInContext: false,
   },

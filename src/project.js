@@ -98,11 +98,11 @@ export function prepareProject({ dir: agentDir, variant, template }) {
   const record = imageRecord(dir);
   const mountPath = record.mountPath ?? started.mountPath;
   if (!variant.projection && mountPath && mounted(mountPath)) {
-    // As on a platform without fuse-t: the image runs with its tools and no projection.
+    // As with PHARO_AGENT_PROJECTION=off: the image runs with its tools and no projection.
     pharo(dir, "image_evaluate", { code: `(Smalltalk globals at: #PIFSServer) stopOn: ${record.projectionPort}` });
   }
   if (variant.projection && !(mountPath && mounted(mountPath))) {
-    throw new Error(`${variant.id}: no source projection mounted at ${mountPath}; is fuse-t installed?`);
+    throw new Error(`${variant.id}: no source projection mounted at ${mountPath}; see image start's warning`);
   }
   if (!variant.projection && mountPath && mounted(mountPath)) {
     throw new Error(`${variant.id}: the projection at ${mountPath} would not stop`);
@@ -142,9 +142,7 @@ export function prepareProject({ dir: agentDir, variant, template }) {
           pharo: {
             type: "local", command: [path.join(binDirectory, "pharo-agent"), "mcp"], enabled: true, codemode: false,
             // Said again here, so the server mounts nothing whatever OpenCode passes on.
-            ...(!mountsProjections && {
-              environment: { NODE_OPTIONS: runEnvironment().NODE_OPTIONS, PHARO_AGENT_PROJECTION: "off" },
-            }),
+            ...(!mountsProjections && { environment: { PHARO_AGENT_PROJECTION: "off" } }),
           },
         },
       }),

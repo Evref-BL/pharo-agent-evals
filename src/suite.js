@@ -23,7 +23,7 @@ const { values: options } = parseArgs({
   options: {
     suite: { type: "string" },
     title: { type: "string" },
-    // A projection is mounted only when asked for: see without-fuse-t.cjs.
+    // A projection is mounted only when asked for: see mountsProjections.
     variants: { type: "string", default: Object.values(variants).filter((v) => mountsProjections || !v.projection).map((v) => v.id).join(",") },
     tasks: { type: "string" },
     repeats: { type: "string", default: "3" },

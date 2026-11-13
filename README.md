@@ -22,9 +22,9 @@ say they offer, read when a suite starts, never against a list kept here.
 ## Requirements
 
 - Pharo Launcher, as for pharo-agent itself. The harness mounts no source
-  projection: every `pharo-agent` it or an agent starts sees a Mac without
-  fuse-t (`src/without-fuse-t.cjs`). `PHARO_EVALS_PROJECTION=1` lifts that for
-  the variants that need a projection, which also need fuse-t.
+  projection: every `pharo-agent` it or an agent starts runs with
+  `PHARO_AGENT_PROJECTION=off`. `PHARO_EVALS_PROJECTION=1` lifts that for the
+  variants that need a projection.
 - [Ollama](https://ollama.com/) and [OpenCode](https://opencode.ai/):
   `brew install ollama opencode`, then `brew services start ollama`.
 - A model with tool calling, and a context large enough for an agent:
