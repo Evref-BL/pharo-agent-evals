@@ -19,12 +19,6 @@ export const sets = {
     variant: "pifs",
     counts: "pifs",
   },
-  launcher: {
-    id: "launcher",
-    title: "pharo-launcher-mcp",
-    variant: "launcher",
-    counts: "launcher",
-  },
   plexus: {
     id: "plexus",
     title: "PLexus",

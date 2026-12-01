@@ -2,10 +2,10 @@
 // no release has yet, so that a suite measures them before they are released.
 // See notes/evals-run-what-is-not-released-yet.md in the workspace.
 //
-//   node src/unreleased.js [--ref origin/main] plugin plexus launcher mcp
+//   node src/unreleased.js [--ref origin/main] plugin plexus mcp
 //   node src/unreleased.js --released
 //
-// plugin, plexus, launcher and mcp are packed under a version naming their
+// plugin, plexus and mcp are packed under a version naming their
 // commit and installed in place of the pinned ones; mcp is also loaded by the
 // images the harness creates from then on. --released puts the pins back.
 import fs from "node:fs";
@@ -16,7 +16,7 @@ import { must, repoRoot, st, unreleased, unreleasedDirectory, unreleasedRecord }
 
 // A component another depends on is overridden as well as depended on here:
 // the override puts it in the place of the version its dependent pins (the
-// plugin pins PLexus, PLexus pins the launcher), and depending on it keeps it
+// plugin pins PLexus and MCP), and depending on it keeps it
 // at the top of node_modules, where its command is linked into .bin.
 // `directory` is the package's within its repository, and `build` what makes
 // it before a pack that builds nothing itself, run at the repository's root.
@@ -35,7 +35,6 @@ export const components = {
     repository: "PLexus", directory: "packages/plexus", build: ["run", "build"],
     package: "@evref-bl/plexus", fields: ["dependencies", "overrides"], pinsMcp: true,
   },
-  launcher: { repository: "pharo-launcher-mcp", package: "@evref-bl/pharo-launcher-mcp", fields: ["dependencies", "overrides"] },
   mcp: {
     repository: "MCP", package: "@evref-bl/pharo-mcp", fields: ["dependencies", "overrides"], script: true, versionFromTag: true,
   },

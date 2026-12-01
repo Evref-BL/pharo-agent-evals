@@ -88,24 +88,21 @@ test("MCP is packed as pharo-mcp, after its last release's tag, with the guidanc
   assert.ok(components.mcp.script, "the images the harness creates load MCP from the commit too");
 });
 
-test("PLexus, the launcher and pharo-mcp are depended on and put in their dependents' place; --released puts the pins back", () => {
+test("PLexus and pharo-mcp are depended on and put in their dependents' place; --released puts the pins back", () => {
   const released = { dependencies: { "@evref-bl/pharo-agent": "0.18.0" } };
   const manifest = structuredClone(released);
-  const replaced = Object.fromEntries(["plugin", "plexus", "launcher", "mcp"].map((id) => [id, specsOf(manifest, components[id])]));
+  const replaced = Object.fromEntries(["plugin", "plexus", "mcp"].map((id) => [id, specsOf(manifest, components[id])]));
   setSpecs(manifest, components.plugin, packedSpecs(components.plugin, "unreleased/plugin.tgz"));
   setSpecs(manifest, components.plexus, packedSpecs(components.plexus, "unreleased/plexus.tgz"));
-  setSpecs(manifest, components.launcher, packedSpecs(components.launcher, "unreleased/launcher.tgz"));
   setSpecs(manifest, components.mcp, packedSpecs(components.mcp, "unreleased/mcp.tgz"));
   assert.deepEqual(manifest, {
     dependencies: {
       "@evref-bl/pharo-agent": "file:unreleased/plugin.tgz",
       "@evref-bl/plexus": "file:unreleased/plexus.tgz",
-      "@evref-bl/pharo-launcher-mcp": "file:unreleased/launcher.tgz",
       "@evref-bl/pharo-mcp": "file:unreleased/mcp.tgz",
     },
     overrides: {
       "@evref-bl/plexus": "$@evref-bl/plexus",
-      "@evref-bl/pharo-launcher-mcp": "$@evref-bl/pharo-launcher-mcp",
       "@evref-bl/pharo-mcp": "$@evref-bl/pharo-mcp",
     },
   });

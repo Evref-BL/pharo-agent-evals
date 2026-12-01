@@ -8,7 +8,6 @@
 // - plugin, plexus: the tools/list of the server the agent talks to. Its
 //   own tools, and one entry, `forwarded`, for the image tools it passes on,
 //   with the arguments it adds to them.
-// - launcher: pharo-launcher-mcp's tools/list.
 // - pifs: each area of the mounted projection, its options the operations
 //   the area takes.
 import fs from "node:fs";
@@ -106,12 +105,6 @@ export function mountCatalogue(project) {
 /** What a variant puts within the agent's reach, read from its running image and servers. */
 export async function inventoryFor(project, variant) {
   const read = new Date().toISOString();
-  if (variant.launcherMcp) {
-    const tools = (await listStdioTools(project.server)).map((tool) => ({
-      name: tool.name, group: "launcher", exposure: "advertised", source: "launcher", inputSchema: tool.inputSchema ?? {},
-    }));
-    return { variant: variant.id, read, tools };
-  }
   const catalogue = imageCatalogue(project.dir);
   if (variant.projection) return { variant: variant.id, read, tools: [...catalogue, ...mountCatalogue(project)] };
   if (!project.server) return { variant: variant.id, read, tools: catalogue };

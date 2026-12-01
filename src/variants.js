@@ -1,6 +1,5 @@
 // A variant is one way of setting up what the agent gets. Each runs in a
-// project of its own, and every variant but the launcher's has an image of
-// its own, made and reset through the plugin in a project the agent never
+// project of its own, with an image of its own, made and reset through the plugin in a project the agent never
 // sees unless the variant is the plugin's.
 //
 // standaloneMcp: Pharo MCP alone. The image serves MCP on this port and the
@@ -11,8 +10,6 @@
 //   mounted in the agent's project at `mount`, with PIFS's agent guide, and no
 //   MCP server. Only with PHARO_EVALS_PROJECTION=1.
 // plexusMcp: PLexus alone, `plexus mcp`, on the image's project.
-// launcherMcp: pharo-launcher-mcp alone, in a Launcher profile of the work
-//   directory's. No image of the harness's.
 // codeMode: OpenCode 2's code mode stays on, with its JavaScript execute
 //   tool. Every other variant has it off: see hostConfig.
 export const variants = {
@@ -46,12 +43,6 @@ export const variants = {
     label: "PLexus alone",
     description: "plexus mcp registered in the project's OpenCode config, on a PLexus project the harness made: the images it declares, and the tools of each running image.",
     plexusMcp: true,
-  },
-  launcher: {
-    id: "launcher",
-    label: "pharo-launcher-mcp alone",
-    description: "pharo-launcher-mcp registered in the project's OpenCode config, in an isolated Pharo Launcher profile of the work directory's.",
-    launcherMcp: true,
   },
 };
 

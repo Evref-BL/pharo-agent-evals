@@ -15,7 +15,7 @@ import { grade } from "./grade.js";
 import { binDirectory, defaultWork, installedVersion, must, repoRoot, run, runEnvironment, unreleased, usePlexusHome } from "./exec.js";
 import { deleteImage, projectImages } from "./images.js";
 import { inventoryFor } from "./inventory.js";
-import { imageId, pifsCheckout, pifsDaemon, prepareProject, promptFor, resetForTask, taskContext } from "./project.js";
+import { imageId, pifsCheckout, pifsDaemon, prepareProject, resetForTask, taskContext } from "./project.js";
 import { writeReport } from "./report.js";
 import { sets, setVariants } from "./sets.js";
 import { loadTasks } from "./tasks.js";
@@ -65,7 +65,6 @@ function versions() {
   return {
     pharoAgent: installedVersion("@evref-bl/pharo-agent"),
     plexus: installedVersion("@evref-bl/plexus"),
-    launcherMcp: installedVersion("@evref-bl/pharo-launcher-mcp"),
     opencode: first("opencode", ["--version"]),
     ollama: first("ollama", ["--version"]),
     model: options.model,
@@ -232,7 +231,7 @@ async function main() {
         // projection from its files as the first prepare found them.
         const project = prepare(variant);
         const reset = await resetForTask(project, task);
-        const agent = await runAgent({ project, variant, task, prompt: promptFor(task, project), env, outDir });
+        const agent = await runAgent({ project, variant, task, prompt: task.prompt, env, outDir });
         // An agent that escaped its project could read or write the tasks themselves.
         if (tasksDigest() !== tasksBefore) throw new Error(`the run in ${outDir} changed the harness's tasks`);
         const trace = summarize(parseEvents(fs.readFileSync(path.join(outDir, "events.jsonl"), "utf8")));
@@ -244,7 +243,7 @@ async function main() {
         }
         // An image the agent made outlives the reset, which restores only files.
         // Graded first, since a check may need to look into it.
-        const agentImages = project.launcher ? [] : projectImages(project.dir).filter((id) => id !== imageId && !(task.images ?? []).includes(id));
+        const agentImages = projectImages(project.dir).filter((id) => id !== imageId && !(task.images ?? []).includes(id));
         for (const id of agentImages) deleteImage(project.dir, id);
         const projectChanges = must("git", ["status", "--porcelain"], { cwd: project.agentDir }).trim().split("\n").filter(Boolean);
         const coverage = runCoverage(inventories[variant.id], trace.calls, { counts: set.counts });

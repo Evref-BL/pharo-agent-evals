@@ -51,7 +51,6 @@ const variant = variants[options.variant ?? set.variant];
 const tasks = await loadTasks({ sets: [set.id], wanted: options.tasks?.split(",") });
 // The images a solution added, deleted as the suite deletes an agent's.
 function deleteAddedImages(project, task) {
-  if (project.launcher) return;
   for (const id of projectImages(project.dir).filter((each) => each !== imageId && !(task.images ?? []).includes(each))) deleteImage(project.dir, id);
 }
 

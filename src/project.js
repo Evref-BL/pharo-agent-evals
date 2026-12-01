@@ -1,14 +1,11 @@
-// One project directory per variant, and an image for every variant but the
-// launcher's, set up once and reset between runs, so a run never sees what an
-// earlier run left behind.
+// One project directory and image per variant, set up once and reset between
+// runs, so a run never sees what an earlier run left behind.
 import fs from "node:fs";
 import path from "node:path";
 import { pifsRelease } from "@evref-bl/pharo-agent/src/live.js";
-import { openPharoLauncher } from "@evref-bl/pharo-launcher-mcp/launcher";
 import { binDirectory, mountsProjections, must, pharo, run, runEnvironment, st, unreleased } from "./exec.js";
 import { ensureRunning, imageCommand, listImages, scopeOf } from "./images.js";
 import { imageFiles, imageFilesCode, keepPristine, restorePristine } from "./pristine.js";
-import { withStdioServer } from "./mcpClient.js";
 
 export const imageId = "eval";
 
@@ -154,19 +151,6 @@ const projectionPermission = (mountPath, checkouts) => {
   };
 };
 
-/** The launcher set's profiles: the one the agent works in, and the team's it copies to. */
-function launcherProfiles(work) {
-  const root = path.join(work, "launcher");
-  const profile = (name) => {
-    const stateRoot = path.join(root, name);
-    fs.mkdirSync(stateRoot, { recursive: true });
-    const environment = { PHARO_LAUNCHER_MCP_PROFILE: "isolated", PHARO_LAUNCHER_MCP_STATE_ROOT: stateRoot };
-    return { stateRoot, environment, ...mcpServer(path.join(binDirectory, "pharo-launcher-mcp"), [], environment, root) };
-  };
-  fs.mkdirSync(root, { recursive: true });
-  return { own: profile("profile"), team: profile("team") };
-}
-
 /**
  * Make sure the variant's project exists, its image runs, and what the
  * variant gives the agent is in place: a server registered in the agent's
@@ -176,13 +160,6 @@ export function prepareProject({ work, variant, template }) {
   const agentDir = path.join(work, "projects", variant.id);
   const checkouts = path.join(work, "checkouts", variant.id);
   fs.mkdirSync(checkouts, { recursive: true });
-  if (variant.launcherMcp) {
-    const profiles = launcherProfiles(work);
-    agentProject(agentDir, { "opencode.json": opencodeConfig({ mcp: { launcher: profiles.own.config } }) },
-      "project with pharo-launcher-mcp registered");
-    return { variant: variant.id, dir: agentDir, agentDir, checkouts, work, template, launcher: profiles, server: profiles.own.spec };
-  }
-
   // Only the plugin's own variant shows the agent the project its image lives in.
   const dir = variant.mcpServer ? agentDir : path.join(work, "images", `${variant.id}-image`);
   const fresh = !fs.existsSync(path.join(dir, ".pharo-agent", "config.json"));
@@ -315,93 +292,6 @@ function prepareProjection(project, { mount, packages }) {
   project.mountPath = mountPath;
 }
 
-/** The images of a launcher profile, as its images directory holds them. */
-export function profileImages(stateRoot) {
-  const images = path.join(stateRoot, "images");
-  return fs.existsSync(images) ? fs.readdirSync(images).filter((name) => fs.statSync(path.join(images, name)).isDirectory()).sort() : [];
-}
-
-/**
- * The Pharo processes running an image of a launcher profile, by pid: what
- * pharo-launcher-mcp lists from 0.5.0, and before, among every Pharo process
- * of the machine.
- */
-export function profileProcesses(processes, stateRoot) {
-  const roots = [stateRoot, ...(fs.existsSync(stateRoot) ? [fs.realpathSync(stateRoot)] : [])];
-  return processes.filter((each) => roots.some((root) => String(each.imagePath ?? "").startsWith(`${root}/`)));
-}
-
-export const launcherBaseImage = "base";
-
-/**
- * pharo-launcher-mcp's library on a launcher profile: what the harness does
- * there itself, reading objects where an agent reads the tools' answers.
- */
-export function launcherLibrary(profile) {
-  return openPharoLauncher({ env: profile.environment });
-}
-
-/** A library result that must have succeeded, else what the Launcher said. */
-export function succeeded(what, result) {
-  if (!result.ok) throw new Error(`could not ${what}: ${result.diagnostic ?? `the Launcher exited ${result.command?.exitCode}`}`);
-  return result;
-}
-
-/** Whether a process runs, as process.kill(pid, 0) tells it. */
-function alive(pid) {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return error.code === "EPERM";
-  }
-}
-
-/**
- * Wait until none of the pids runs, up to ten seconds, as the launcher's
- * process_kill does before it answers and its library does not: a VM still
- * exiting would keep the image a reset deletes.
- */
-export async function exited(pids, { timeoutMs = 10_000, pollMs = 200, isAlive = alive } = {}) {
-  for (let waited = 0; pids.some(isAlive); waited += pollMs) {
-    if (waited >= timeoutMs) {
-      const left = pids.filter(isAlive);
-      throw new Error(`${left.length === 1 ? "pid" : "pids"} ${left.join(", ")} still ${left.length === 1 ? "runs" : "run"} ${timeoutMs / 1000} s after being killed`);
-    }
-    await new Promise((resolve) => setTimeout(resolve, pollMs));
-  }
-}
-
-/**
- * A launcher profile with nothing running and only its base image, made
- * once from the template, which every other image a task starts from copies;
- * the team's profile empty. `open` gives a profile's library; tests give
- * their own.
- */
-export async function resetLauncher(project, open = launcherLibrary) {
-  for (const [profile, keep] of [[project.launcher.own, [launcherBaseImage]], [project.launcher.team, []]]) {
-    const launcher = open(profile);
-    const listed = succeeded("list the processes", await launcher.listProcesses());
-    const pids = profileProcesses(listed.data ?? [], profile.stateRoot).map((each) => each.pid);
-    for (const pid of pids) succeeded(`kill pid ${pid}`, await launcher.killProcess({ pid }));
-    await exited(pids);
-    for (const name of profileImages(profile.stateRoot).filter((each) => !keep.includes(each))) {
-      // force: a launcher before 0.5.0 asks for a confirmation without it,
-      // on an input nobody answers; later ones never ask. An agent may have
-      // made an image directory by hand, which the Launcher will not delete.
-      const deleted = await launcher.deleteImage({ imageName: name, force: true });
-      if (!deleted.ok) fs.rmSync(path.join(profile.stateRoot, "images", name), { recursive: true, force: true });
-    }
-    if (keep.length && !profileImages(profile.stateRoot).includes(launcherBaseImage)) {
-      succeeded("refresh the templates", await launcher.updateTemplates());
-      // noLaunch: a launcher before 0.5.0 starts the new image without it,
-      // and waits for it to quit; later ones never start it.
-      succeeded(`create ${launcherBaseImage}`,
-        await launcher.createImage({ newImageName: launcherBaseImage, templateName: project.template, noLaunch: true }));
-    }
-  }
-}
-
 /**
  * Put the project and the image back as setup left them, then set one task
  * up: its packages, the files it puts in the project, and its setup code.
@@ -422,13 +312,8 @@ export async function resetForTask(project, task) {
   // Twice forced: a checkout a task or an agent made inside the project is a
   // Git repository of its own, which a single -f leaves in place.
   must("git", ["clean", "-qffd"], { cwd: project.agentDir });
-  let removed = 0;
-  if (project.launcher) {
-    await resetLauncher(project);
-  } else {
-    removed = Number(pharo(project.dir, "evaluate", { code: removeLeftovers }).replaceAll("'", ""));
-    for (const source of task.packages) installPackage(project.dir, source);
-  }
+  const removed = Number(pharo(project.dir, "evaluate", { code: removeLeftovers }).replaceAll("'", ""));
+  for (const source of task.packages) installPackage(project.dir, source);
   fs.rmSync(project.checkouts, { recursive: true, force: true });
   fs.mkdirSync(project.checkouts, { recursive: true });
   const context = taskContext(project, task);
@@ -448,7 +333,7 @@ export async function resetForTask(project, task) {
  * history directory. What prepareProject started in the image starts again.
  */
 function restartUnsaved(project) {
-  if (project.launcher || project.mountPath) throw new Error(`${project.variant}: a restart needs an image of its own that no mount serves`);
+  if (project.mountPath) throw new Error(`${project.variant}: a restart needs an image of its own that no mount serves`);
   must("pharo-agent", ["image", "stop", imageId], { cwd: project.dir, timeout: 120_000 });
   ensureRunning(project.dir, imageId);
   if (project.standaloneMcp) prepareStandaloneMcp(project, project.standaloneMcp);
@@ -467,11 +352,6 @@ export function killImage(project, name) {
   return `killed image ${name} (pid ${image.pids.join(", ")})`;
 }
 
-/** A task's prompt with its placeholders filled in: the launcher team's profile. */
-export function promptFor(task, project) {
-  return task.prompt.replaceAll("{{team}}", project.launcher?.team.stateRoot ?? "");
-}
-
 /** What a task's prepare, check and solve receive. */
 export function taskContext(project, task) {
   return {
@@ -479,11 +359,5 @@ export function taskContext(project, task) {
     // A tool of the image, through the plugin, in the image's own project.
     call: (tool, args, options) => pharo(project.dir, tool, args, options),
     killImage: (id) => killImage(project, id),
-    // A session on a launcher profile's server, own or team, as an agent
-    // reaches it: for solutions.
-    launcher: (use, which = "own") => withStdioServer(project.launcher[which].spec, use),
-    // The launcher's library on a profile, own or team: for prepare,
-    // disruption and checks, which read objects instead of answers.
-    launcherLibrary: (which = "own") => launcherLibrary(project.launcher[which]),
   };
 }

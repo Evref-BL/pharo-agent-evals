@@ -1,5 +1,5 @@
-// Deletes the work directory's projects and every image in their scopes, the
-// launcher set's profiles and the checkouts tasks made.
+// Deletes the work directory's projects and every image in their scopes, and
+// the checkouts tasks made.
 //
 //   node src/clean.js [--work <dir>] [--image <directory name>]...
 //
@@ -39,17 +39,6 @@ for (const dir of projectDirs) {
   console.log(`deleted ${dir} and its images`);
 }
 
-// The launcher set's profiles, after the images running from them.
-const profiles = path.join(options.work, "launcher");
-if (fs.existsSync(profiles)) {
-  const roots = [profiles, fs.realpathSync(profiles)].map((root) => `${root}/`);
-  for (const line of run("ps", ["-axo", "pid=,args="]).stdout.split("\n")) {
-    const [, pid, args] = /^\s*(\d+)\s+(.*)$/.exec(line) ?? [];
-    if (pid && /\.image\b/.test(args) && roots.some((root) => args.includes(root))) process.kill(Number(pid), "SIGTERM");
-  }
-  fs.rmSync(profiles, { recursive: true, force: true });
-  console.log(`deleted ${profiles} and the images of its profiles`);
-}
 fs.rmSync(path.join(options.work, "checkouts"), { recursive: true, force: true });
 for (const imageName of options.image) {
   deleteOrphanImage(imageName);

@@ -1,6 +1,6 @@
 // A client for an MCP server over stdio, as an agent host runs one: the
 // harness reads a server's tools/list this way, and sets up and grades the
-// tasks of a server that has no other way in, such as pharo-launcher-mcp.
+// tasks of a server that has no other way in, such as plexus mcp.
 import { spawn } from "node:child_process";
 import { runEnvironment } from "./exec.js";
 

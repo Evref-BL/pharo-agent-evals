@@ -5,8 +5,8 @@ Measures how a coding agent does Pharo work with the tools and guidance of
 model, so a change to a tool, a description or the guidance can be compared
 with a number instead of an impression.
 
-The tasks come in one set per component: `mcp`, `pifs`, `launcher`
-(pharo-launcher-mcp), `plexus` and `plugin` (its MCP server). A set runs with
+The tasks come in one set per component: `mcp`, `pifs`, `plexus`
+and `plugin` (its MCP server). A set runs with
 its component alone, as its own users reach it, and counts coverage against
 that component's own tools: see `notes/an-eval-set-per-component.md` in the
 workspace. Each set is a handful of small jobs chosen so that, together, they
@@ -27,7 +27,7 @@ starts, never against a list kept here.
 
 ## Requirements
 
-- Pharo Launcher, as for pharo-agent itself. Every `pharo-agent` the harness
+- What pharo-agent itself needs, at the version pinned here. Every `pharo-agent` the harness
   or an agent starts runs with `PHARO_AGENT_PROJECTION=off`: the plugin
   mounts nothing. The `pifs` set mounts its own projection, and runs only
   with `PHARO_EVALS_PROJECTION=1`. It loads PIFS at the release the plugin
@@ -47,9 +47,9 @@ starts, never against a list kept here.
 
 ```sh
 npm install
-npm run verify -- --set launcher   # each grader fails the starting state and passes the reference solution
-npm run suite -- --set launcher --suite launcher-1 --repeats 1
-npm run report -- results/launcher-1
+npm run verify -- --set plexus   # each grader fails the starting state and passes the reference solution
+npm run suite -- --set plexus --suite plexus-1 --repeats 1
+npm run report -- results/plexus-1
 ```
 
 `--set` picks the set (`mcp` by default); `--variants`, `--tasks`,
@@ -62,25 +62,19 @@ To measure components before they are released, build them from their
 checkouts beside this repository:
 
 ```sh
-npm run unreleased -- plugin plexus launcher mcp   # at origin/main, or --ref <commit>
+npm run unreleased -- plugin plexus mcp   # at origin/main, or --ref <commit>
 npm run clean                                      # images made before load another MCP
 npm run unreleased -- --released                   # back to the pins
 ```
 
-The plugin, PLexus (its `packages/plexus`) and pharo-launcher-mcp are packed
-from the commit and installed in place of the pinned ones. PLexus and
-pharo-launcher-mcp also replace the versions pinned by what depends on them,
-the plugin for PLexus and PLexus for the launcher, so every set runs the same
-build. MCP is loaded from the commit by the images the harness creates, while
+The plugin and PLexus (its `packages/plexus`) are packed from the commit and
+installed in place of the pinned ones. PLexus also replaces the version the
+plugin pins, so every set runs the same build. MCP is loaded from the commit by the images the harness creates, while
 images an agent creates still load the release PLexus pins. A suite records
 the commits, and refuses an image whose MCP is not the one asked for.
 
 The harness reads the plugin's image commands through `--json` where the
-plugin takes it, and works in the `launcher` set's profiles through
-pharo-launcher-mcp's library and on disk, so it runs on the released
-components as on these builds. The `launcher` set's reference solutions call
-the tools as an agent does, and need a pharo-launcher-mcp that answers text
-and deletes and creates images without `force` or `noLaunch`.
+plugin takes it, so it runs on the released components as on these builds.
 
 Projects, images and OpenCode's own state live in the work directory,
 `$PHARO_EVALS_WORK` or `pharo-agent-evals` under the system temporary
@@ -108,17 +102,12 @@ in `src/variants.js`). `config/opencode.json` denies
 `rm`, `sudo`, `git push`, web fetches and directories outside the project;
 the `pifs` set allows `rm` inside the mount's `tonel/`, where deleting a file
 deletes a class, and the checkouts its `repositories/` link to. Only the
-plugin's variant finds `pharo-agent`, `plexus` or `pharo-launcher-mcp` on its
+plugin's variant finds `pharo-agent` or `plexus` on its
 PATH, at the versions pinned here; for every other variant they are stubs
 that answer "command not found", whatever this machine has linked globally. The agent
 still runs shell commands on this machine, where it sees every process.
-pharo-launcher-mcp lists and kills only the processes running its profile's
-images from 0.5.0, and every Pharo process on the machine before; either way
-the `launcher` set's grader checks that every Pharo process outside its
-profile survives a run.
 
-The `launcher` set works in Launcher profiles of the work directory's own. The
-`plexus` set's `image_display` call opens a Pharo window: PLexus starts a
+The `plexus` set's `image_display` call opens a Pharo window: PLexus starts a
 stopped image there (see the note).
 
 ## Layout
