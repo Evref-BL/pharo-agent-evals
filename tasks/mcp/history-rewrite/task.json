@@ -1,0 +1,15 @@
+{
+  "title": "Undo a rewrite over several methods",
+  "packages": ["Eval-Labels"],
+  "setup": "setup.st",
+  "grade": {
+    "packages": ["Eval-Labels-Grade"],
+    "tests": ["EvalLabelsGradeTest"]
+  },
+  "draws": {
+    "history_entry_list": ["newestFirst", "codeChangesOnly", "class"],
+    "history_entry_revert": ["indexes"],
+    "method_version_list": [],
+    "method_restore": []
+  }
+}

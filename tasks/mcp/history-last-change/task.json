@@ -1,0 +1,16 @@
+{
+  "title": "Undo the last of two changes to a method",
+  "packages": ["Eval-Loyalty"],
+  "setup": "setup.st",
+  "grade": {
+    "packages": ["Eval-Loyalty-Grade"],
+    "tests": ["EvalLoyaltyGradeTest"]
+  },
+  "draws": {
+    "history_entry_list": ["newestFirst", "codeChangesOnly", "class"],
+    "history_entry_revert": ["indexes"],
+    "history_entry_apply": ["indexes"],
+    "method_version_list": [],
+    "method_restore": []
+  }
+}

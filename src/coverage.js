@@ -10,6 +10,14 @@
 // value equal to the schema's default chooses nothing and does not count.
 // A call through tool_call counts for the tool it names, with the arguments
 // it carried, as well as for tool_call itself.
+//
+// Work on a source projection counts for the area of the mount it touched
+// (tonel, critiques, ...), each operation it made there an option.
+//
+// A set counts only its own component's tools: those of the inventory whose
+// source is the set's. A server that forwards the image's tools has one
+// entry for all of them, `forwards`, whose options are the arguments the
+// server adds; any forwarded call counts for it.
 
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const types = (property) => [].concat(property.type ?? []);
@@ -85,6 +93,13 @@ function decoded(value) {
 export function toolCalls(calls) {
   const found = [];
   for (const call of calls) {
+    if (call.surface === "pifs") {
+      for (const { op, path } of call.args?.mount ?? []) {
+        const area = path.split("/")[0];
+        if (area) found.push({ tool: area, args: { [op]: true }, ok: call.ok, via: "mount" });
+      }
+      continue;
+    }
     if (call.surface !== "mcp" && call.surface !== "cli") continue;
     const args = isObject(call.args) ? call.args : {};
     // Code mode can name several tools in one program, with no arguments to read.
@@ -98,31 +113,48 @@ export function toolCalls(calls) {
 
 const emptyUse = () => ({ calls: 0, ok: 0, used: new Set(), tried: new Set(), invented: new Set() });
 
-/** Tools and options one run, or several, used against an inventory. */
-export function coverageOf(inventory, callLists) {
+const pick = (args, names, keep) => Object.fromEntries(Object.entries(isObject(args) ? args : {}).filter(([name]) => names.has(name) === keep));
+
+/**
+ * Tools and options one run, or several, used against an inventory: every
+ * tool in it, or, with `counts`, those of that source.
+ */
+export function coverageOf(inventory, callLists, { counts } = {}) {
   const schemas = new Map(inventory.tools.map((tool) => [tool.name, tool.inputSchema ?? {}]));
+  const counted = inventory.tools.filter((tool) => !counts || tool.source === counts);
+  const countedNames = new Set(counted.map((tool) => tool.name));
+  const forwarder = inventory.tools.find((tool) => tool.forwards);
+  const added = new Set(Object.keys(forwarder?.inputSchema?.properties ?? {}));
   const byTool = new Map();
   const unknownTools = new Set();
+  const record = (tool, args, ok) => {
+    if (!countedNames.has(tool)) return;
+    const use = byTool.get(tool) ?? emptyUse();
+    byTool.set(tool, use);
+    use.calls += 1;
+    const { used, invented } = usedOptions(schemas.get(tool), args);
+    invented.forEach((option) => use.invented.add(option));
+    if (ok) {
+      use.ok += 1;
+      used.forEach((option) => use.used.add(option));
+    } else {
+      used.forEach((option) => use.tried.add(option));
+    }
+  };
   for (const calls of callLists) {
-    for (const { tool, args, ok } of toolCalls(calls)) {
+    for (const { tool, args, ok, via } of toolCalls(calls)) {
       if (!schemas.has(tool)) {
         unknownTools.add(tool);
         continue;
       }
-      const use = byTool.get(tool) ?? emptyUse();
-      byTool.set(tool, use);
-      use.calls += 1;
-      const { used, invented } = usedOptions(schemas.get(tool), args);
-      invented.forEach((option) => use.invented.add(option));
-      if (ok) {
-        use.ok += 1;
-        used.forEach((option) => use.used.add(option));
-      } else {
-        used.forEach((option) => use.tried.add(option));
-      }
+      const forwarded = forwarder && inventory.tools.find((each) => each.name === tool).source === "image";
+      // The arguments a forwarding server adds are its own, not the image tool's;
+      // a call carried by tool_call reached the server once, as tool_call.
+      record(tool, forwarded ? pick(args, added, false) : args, ok);
+      if (forwarded && via !== "tool_call") record(forwarder.name, pick(args, added, true), ok);
     }
   }
-  const tools = inventory.tools.map((tool) => {
+  const tools = counted.map((tool) => {
     const options = schemaOptions(tool.inputSchema ?? {});
     const use = byTool.get(tool.name) ?? emptyUse();
     return {
@@ -148,8 +180,8 @@ export function coverageOf(inventory, callLists) {
 }
 
 /** What a run's result keeps of its coverage: the tools it used and the options of each. */
-export function runCoverage(inventory, calls) {
-  const coverage = coverageOf(inventory, [calls]);
+export function runCoverage(inventory, calls, options) {
+  const coverage = coverageOf(inventory, [calls], options);
   return {
     toolsUsed: coverage.toolsUsed,
     toolCount: coverage.toolCount,

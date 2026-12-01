@@ -1,43 +1,63 @@
 // Holds each task's grader against its starting state, which it must fail,
 // and against the task's reference solution, which it must pass. No agent
-// runs: this checks the tasks, not a model.
+// runs: this checks the tasks, not a model. A task's disruption happens
+// where its solution says, or before the solution when it says nowhere.
 //
-//   node src/verify.js [--variant mcp] [--tasks refactor,history]
+//   node src/verify.js --set mcp [--variant mcp] [--tasks refactor,history]
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { pharo } from "./exec.js";
+import { defaultWork, pharo, usePlexusHome } from "./exec.js";
 import { grade } from "./grade.js";
-import { fillIn, prepareProject, resetForTask } from "./project.js";
-import { loadTasks, runsUnder } from "./tasks.js";
+import { deleteImage, projectImages } from "./images.js";
+import { fillIn, imageId, prepareProject, resetForTask, taskContext } from "./project.js";
+import { sets } from "./sets.js";
+import { loadTasks } from "./tasks.js";
 import { variants } from "./variants.js";
 
 const { values: options } = parseArgs({
   options: {
-    variant: { type: "string", default: "mcp" },
+    set: { type: "string", default: "mcp" },
+    variant: { type: "string" },
     tasks: { type: "string" },
     template: { type: "string", default: "Pharo 14.0 - 64bit (next stable)" },
-    work: { type: "string", default: process.env.PHARO_EVALS_WORK ?? path.join(os.tmpdir(), "pharo-agent-evals") },
+    work: { type: "string", default: defaultWork },
   },
 });
+usePlexusHome(options.work);
 
 async function solve(project, task) {
+  const context = taskContext(project, task);
+  const disruption = task.module.disruption;
+  let disrupted = false;
+  context.disrupt = async () => {
+    disrupted = true;
+    return disruption?.act(context);
+  };
   const script = path.join(task.dir, "solution.js");
   if (fs.existsSync(script)) {
-    const { solve: solution } = await import(script);
-    const call = (tool, args) => pharo(project.dir, tool, args);
-    return solution({ project, agentDir: project.agentDir, taskDir: task.dir, call });
+    const { solve: solution, disruptsItself } = await import(script);
+    if (disruption && !disruptsItself) await context.disrupt();
+    return solution(context);
   }
-  const code = fillIn(fs.readFileSync(path.join(task.dir, "solution.st"), "utf8"), { agentDir: project.agentDir, taskDir: task.dir });
-  return pharo(project.dir, "image_evaluate", { code });
+  if (disruption) await context.disrupt();
+  const code = fillIn(fs.readFileSync(path.join(task.dir, "solution.st"), "utf8"), context);
+  return pharo(project.dir, "evaluate", { code });
 }
 
-const variant = variants[options.variant];
-const tasks = (await loadTasks({ wanted: options.tasks?.split(",") })).filter((task) => runsUnder(task, variant));
+const set = sets[options.set];
+if (!set) throw new Error(`unknown set ${options.set}`);
+const variant = variants[options.variant ?? set.variant];
+const tasks = await loadTasks({ sets: [set.id], wanted: options.tasks?.split(",") });
+// The images a solution added, deleted as the suite deletes an agent's.
+function deleteAddedImages(project, task) {
+  if (project.launcher) return;
+  for (const id of projectImages(project.dir).filter((each) => each !== imageId && !(task.images ?? []).includes(each))) deleteImage(project.dir, id);
+}
+
 let wrong = 0;
 for (const task of tasks) {
-  const project = prepareProject({ dir: path.join(options.work, "projects", variant.id), variant, template: options.template });
+  const project = prepareProject({ work: options.work, variant, template: options.template });
   await resetForTask(project, task);
   const before = await grade(project, task);
   let after;
@@ -47,7 +67,9 @@ for (const task of tasks) {
     await solve(project, task);
     after = await grade(project, task);
   } catch (error) {
-    after = { solved: false, error: String(error.message ?? error) };
+    after = { solved: false, error: String(error.stack ?? error) };
+  } finally {
+    deleteAddedImages(project, task);
   }
   const ok = !before.solved && after.solved;
   if (!ok) wrong += 1;

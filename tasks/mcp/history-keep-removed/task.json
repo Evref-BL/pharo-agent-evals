@@ -1,0 +1,11 @@
+{
+  "title": "Leave a deliberate removal alone",
+  "packages": ["Eval-Cart"],
+  "setup": "setup.st",
+  "grade": { "packages": ["Eval-Cart-Grade"], "tests": ["EvalCartGradeTest"] },
+  "draws": {
+    "method_reference_search": ["kind=senders"],
+    "method_get": [],
+    "method_compile": []
+  }
+}

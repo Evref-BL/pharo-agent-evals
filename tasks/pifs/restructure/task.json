@@ -1,0 +1,14 @@
+{
+  "title": "Restructure packages through the mount, and commit",
+  "packages": [
+    { "name": "Eval-Library", "from": "fixture/src" },
+    { "name": "Eval-Library-Policies", "from": "fixture/src" },
+    { "name": "Eval-Library-Legacy", "from": "fixture/src" },
+    { "name": "Eval-Library-Tests", "from": "fixture/src" }
+  ],
+  "grade": { "packages": ["Eval-Library-Grade"], "tests": ["EvalLibraryGradeTest"] },
+  "draws": {
+    "tonel": ["list", "read", "write", "delete", "rename", "rmdir"],
+    "repositories": ["list", "git"]
+  }
+}

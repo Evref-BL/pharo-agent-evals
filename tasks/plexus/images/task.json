@@ -1,0 +1,12 @@
+{
+  "title": "Look after a project's images, one closing meanwhile",
+  "images": ["spike", "scratch", "old"],
+  "draws": {
+    "image_list": [],
+    "image_create": [],
+    "image_start": [],
+    "image_stop": [],
+    "image_delete": [],
+    "forwarded": ["image"]
+  }
+}

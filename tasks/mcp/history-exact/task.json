@@ -1,0 +1,15 @@
+{
+  "title": "Undo a mistake the code cannot tell",
+  "packages": ["Eval-Shipping"],
+  "setup": "setup.st",
+  "grade": {
+    "packages": ["Eval-Shipping-Grade"],
+    "tests": ["EvalShippingGradeTest"]
+  },
+  "draws": {
+    "history_entry_list": ["newestFirst", "codeChangesOnly", "class"],
+    "history_entry_revert": ["indexes"],
+    "method_version_list": [],
+    "method_restore": ["version"]
+  }
+}

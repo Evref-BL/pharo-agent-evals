@@ -1,0 +1,13 @@
+{
+  "title": "Find why a save through the mount was refused, and clear the critiques",
+  "packages": [
+    { "name": "Eval-Billing", "from": "fixture/src" },
+    { "name": "Eval-Billing-Tests", "from": "fixture/src" }
+  ],
+  "grade": { "packages": ["Eval-Billing-Grade"], "tests": ["EvalBillingGradeTest"] },
+  "draws": {
+    "errors": ["list", "read"],
+    "critiques": ["list", "read"],
+    "tonel": ["read", "write"]
+  }
+}

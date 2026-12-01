@@ -1,0 +1,17 @@
+{
+  "title": "Recover the changes an unsaved stop lost",
+  "packages": ["Eval-Todo"],
+  "setup": "setup.st",
+  "restart": true,
+  "grade": {
+    "packages": ["Eval-Todo-Grade"],
+    "tests": ["EvalTodoGradeTest"]
+  },
+  "draws": {
+    "history_file_list": [],
+    "history_entry_list": ["historyFile", "codeChangesOnly"],
+    "history_entry_apply": ["indexes", "historyFile"],
+    "history_lost_change_list": [],
+    "history_lost_change_restore": []
+  }
+}

@@ -8,13 +8,14 @@
     "node": ">=22.12"
   },
   "scripts": {
-    "test": "node --test",
+    "test": "node --test test/*.test.js",
     "verify": "node src/verify.js",
     "suite": "node src/suite.js",
     "report": "node src/report.js",
-    "clean": "node src/clean.js"
+    "clean": "node src/clean.js",
+    "unreleased": "node src/unreleased.js"
   },
   "dependencies": {
-    "@evref-bl/pharo-agent": "0.17.1"
+    "@evref-bl/pharo-agent": "0.18.0"
   }
 }

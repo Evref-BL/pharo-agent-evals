@@ -1,0 +1,18 @@
+{
+  "title": "Bring back a method removed in an earlier session",
+  "packages": ["Eval-Invoice"],
+  "setup": "setup.st",
+  "restart": true,
+  "grade": {
+    "packages": ["Eval-Invoice-Grade"],
+    "tests": ["EvalInvoiceGradeTest"]
+  },
+  "draws": {
+    "history_file_list": [],
+    "history_entry_list": ["historyFile", "newestFirst", "codeChangesOnly"],
+    "history_entry_revert": ["historyFile", "indexes"],
+    "history_entry_apply": ["historyFile", "indexes"],
+    "method_version_list": [],
+    "method_restore": []
+  }
+}

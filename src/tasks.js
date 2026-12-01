@@ -1,37 +1,51 @@
-// A task is a directory under tasks/scenarios:
+// A task is a directory tasks/<set>/<task>, its set one of src/sets.js:
 //
 //   task.json  title; packages to install before the run, by name from src/
 //              or as { name, from }; setup, Smalltalk evaluated after them;
 //              grade, the packages and test classes that decide the result;
-//              needs: "plugin" for a task only the plugin's tools can do;
-//              draws, the tools and options the task is meant to bring out.
+//              draws, the tools and options the task is meant to bring out;
+//              images, those a task declares itself, which a run keeps;
+//              restart, true to stop the image without saving it once setup
+//              has run, and start it again: what setup changed since it last
+//              saved the image is lost, and its history stays on disk.
 //   prompt.md  what the agent is asked, naming no tool.
 //   src/       Tonel packages the agent starts from.
 //   grade/     Tonel packages of hidden tests, installed only after the run.
 //   task.js    optional: prepare(context) before the setup, for files in the
-//              agent's project, and check(context), checks the tests cannot
-//              make, each { name, ok, detail }.
+//              agent's project, check(context), checks the tests cannot
+//              make, each { name, ok, detail }, and disruption, { when(call),
+//              act(context) }: what happens to the agent while it works,
+//              done once, after the first call `when` accepts.
 //   solution.st or solution.js (solve(context)): a reference solution, which
 //              src/verify.js holds the grader against. Never shown to an agent.
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { repoRoot } from "./exec.js";
+import { sets } from "./sets.js";
 
-export const tasksRoot = path.join(repoRoot, "tasks", "scenarios");
+export const tasksRoot = path.join(repoRoot, "tasks");
 
-export async function loadTasks({ root = tasksRoot, wanted } = {}) {
-  const slugs = fs.readdirSync(root).filter((slug) => fs.existsSync(path.join(root, slug, "task.json")));
-  const unknown = (wanted ?? []).filter((slug) => !slugs.includes(slug));
+/** The tasks of the sets named, or of every set; `wanted` narrows them by slug. */
+export async function loadTasks({ root = tasksRoot, sets: wantedSets, wanted } = {}) {
+  const unknownSets = (wantedSets ?? []).filter((id) => !sets[id]);
+  if (unknownSets.length) throw new Error(`unknown sets: ${unknownSets.join(", ")}`);
+  const found = Object.keys(sets).filter((id) => !wantedSets || wantedSets.includes(id)).flatMap((set) => {
+    const dir = path.join(root, set);
+    if (!fs.existsSync(dir)) return [];
+    return fs.readdirSync(dir).filter((slug) => fs.existsSync(path.join(dir, slug, "task.json"))).sort().map((slug) => ({ set, slug }));
+  });
+  const unknown = (wanted ?? []).filter((slug) => !found.some((each) => each.slug === slug));
   if (unknown.length) throw new Error(`unknown tasks: ${unknown.join(", ")}`);
   const tasks = [];
-  for (const slug of slugs.filter((each) => !wanted || wanted.includes(each)).sort()) {
-    const dir = path.join(root, slug);
+  for (const { set, slug } of found.filter((each) => !wanted || wanted.includes(each.slug))) {
+    const dir = path.join(root, set, slug);
     const spec = JSON.parse(fs.readFileSync(path.join(dir, "task.json"), "utf8"));
     const moduleFile = path.join(dir, "task.js");
     tasks.push({
       id: slug,
       slug,
+      set,
       ...spec,
       packages: (spec.packages ?? []).map((each) => packageSource(dir, each)),
       grade: {
@@ -53,11 +67,6 @@ export function packageSource(taskDir, entry) {
   const directory = candidates.find((dir) => fs.existsSync(path.join(dir, name)));
   if (!directory) throw new Error(`${path.basename(taskDir)}: no Tonel package ${name} in ${candidates.join(" or ")}`);
   return { name, directory };
-}
-
-/** Whether a variant gives the agent what the task needs. */
-export function runsUnder(task, variant) {
-  return task.needs !== "plugin" || !variant.standaloneMcp;
 }
 
 /** The test selectors a grading class defines, read from its Tonel file. */

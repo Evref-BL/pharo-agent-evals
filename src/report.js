@@ -4,6 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { coverageOf } from "./coverage.js";
+import { sets } from "./sets.js";
 
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
@@ -60,13 +61,16 @@ export function loadSuite(suiteDir) {
   return { suite, runs, inventories };
 }
 
-/** Each variant's coverage over its runs, or over those of one task. */
-export function variantCoverage(inventories, variants, runs, slug) {
+/**
+ * Each variant's coverage over its runs, or over those of one task, counted
+ * against the set's own component; a suite from before sets, against all.
+ */
+export function variantCoverage(inventories, variants, runs, slug, counts) {
   return Object.fromEntries(variants.filter((v) => inventories[v.id]).map((v) => [v.id,
-    coverageOf(inventories[v.id], runs.filter((r) => r.variant === v.id && (!slug || r.slug === slug)).map((r) => r.trace.calls))]));
+    coverageOf(inventories[v.id], runs.filter((r) => r.variant === v.id && (!slug || r.slug === slug)).map((r) => r.trace.calls), { counts })]));
 }
 
-function coverageSection(variants, coverage) {
+function coverageSection(variants, coverage, set) {
   const shown = variants.filter((v) => coverage[v.id]);
   if (!shown.length) return "";
   const names = [...new Set(shown.flatMap((v) => coverage[v.id].tools.map((tool) => tool.name)))];
@@ -93,7 +97,7 @@ function coverageSection(variants, coverage) {
   }).join("");
   return `<section>
   <h2>Coverage</h2>
-  <p>Every tool within reach of the agent, read from the running image and the server the host talks to, against what the runs used. A tool counts when a call to it succeeded, directly or through <code>tool_call</code>. An option is a property its schema offers that is not required, a value of an enumeration other than its default, or the list form of a property that takes one value or several; it counts when a call that succeeded chose it. <span class="chip used">used</span> <span class="chip tried">only in failed calls</span> <span class="chip unused">never chosen</span> <span class="chip invented">not in the schema</span></p>
+  <p>${set ? `Every tool of ${esc(set.title)}` : "Every tool within reach of the agent"}, read from what the variant runs (the image, the server the host talks to, the mount), against what the runs used. A server that forwards the image's tools has one entry for them all, <code>forwarded</code>, whose options are the arguments it adds; an area of the mount takes the operations as its options. A tool counts when a call to it succeeded, directly or through <code>tool_call</code>. An option is a property its schema offers that is not required, a value of an enumeration other than its default, or the list form of a property that takes one value or several; it counts when a call that succeeded chose it. <span class="chip used">used</span> <span class="chip tried">only in failed calls</span> <span class="chip unused">never chosen</span> <span class="chip invented">not in the schema</span></p>
   <div class="scroll"><table class="coverage">
     <thead><tr><th>Tool</th>${shown.map((v) => `<th class="num">${esc(v.label)}<br>calls ok</th><th class="num">options</th>`).join("")}<th>Options${shown.length > 1 ? ` <span class="muted">(${esc(shown[0].label)})</span>` : ""}</th></tr></thead>
     <tbody>${rows}</tbody>
@@ -206,9 +210,11 @@ function callList(run) {
 export function renderReport({ suite, runs, inventories = {} }) {
   const variants = suite.variants;
   const tasks = suite.tasks;
+  const set = sets[suite.set];
+  const counts = set?.counts;
   const summaries = variants.map((v) => variantSummary(v, runs));
-  const coverage = variantCoverage(inventories, variants, runs);
-  const expected = variants.reduce((sum, v) => sum + tasks.filter((t) => t.needs !== "plugin" || !v.standaloneMcp).length, 0) * suite.repeats;
+  const coverage = variantCoverage(inventories, variants, runs, undefined, counts);
+  const expected = variants.length * tasks.length * suite.repeats;
   const v = suite.versions;
   const tools = toolTable(variants, runs);
 
@@ -231,7 +237,7 @@ export function renderReport({ suite, runs, inventories = {} }) {
     const own = s.runs.filter((r) => r.slug === task.slug);
     const solved = own.filter((r) => r.outcome.solved).length;
     const checks = own.length ? `${own.reduce((sum, r) => sum + (r.outcome.passed ?? 0), 0)}/${own.reduce((sum, r) => sum + (r.outcome.expected ?? 0), 0)}` : "–";
-    const reached = variantCoverage(inventories, [s.variant], runs, task.slug)[s.variant.id];
+    const reached = variantCoverage(inventories, [s.variant], runs, task.slug, counts)[s.variant.id];
     return `<td class="num">${own.length ? `<span class="pill ${solved === own.length ? "ok" : solved ? "part" : "fail"}">${solved}/${own.length}</span>` : "–"}</td>
       <td class="num">${checks}</td><td class="num">${reached && own.length ? `${reached.toolsUsed} · ${reached.optionsUsed}` : "–"}</td>
       <td class="num">${seconds(median(own.map((r) => r.wallMs / 1000)))}</td><td class="num">${compact(median(own.map((r) => r.trace.tokens.processedInput)))}</td>`;
@@ -337,12 +343,12 @@ details .body { padding: 10px 4px 18px; display: grid; gap: 10px; }
 </style>
 <main>
 <header>
-  <div class="eyebrow">pharo-agent-evals · suite ${esc(suite.id)}</div>
+  <div class="eyebrow">pharo-agent-evals · suite ${esc(suite.id)}${set ? ` · ${esc(set.title)}` : ""}</div>
   <h1>${esc(suite.title ?? variants.map((x) => x.label).join(" vs "))}</h1>
   <p>${plural(tasks.length, "task")}, ${plural(suite.repeats, "run")} of each per variant. A run is solved when every hidden check passes once the agent has stopped: grading tests installed only then, and checks on the files it was asked to write. What the agent says does not count.</p>
   <div class="setup">
     <span>model <b>${esc(v.model)}</b> ${esc(v.modelDetails?.parameter_size ?? "")} ${esc(v.modelDetails?.quantization_level ?? "")}</span>
-    <span>pharo-agent <b>${esc(v.pharoAgent)}</b></span><span>OpenCode <b>${esc(versionOf(v.opencode))}</b></span>
+    <span>pharo-agent <b>${esc(v.pharoAgent)}</b></span>${Object.entries(v.unreleased ?? {}).map(([id, at]) => `<span>unreleased ${esc(id)} <b>${esc(at)}</b></span>`).join("")}<span>OpenCode <b>${esc(versionOf(v.opencode))}</b></span>
     <span>Ollama <b>${esc(versionOf(v.ollama))}</b></span><span>${esc(suite.template)}</span><span>${esc(v.machine)}</span>
     <span>timeout <b>${seconds(suite.timeoutSeconds)}</b></span><span>started <b>${esc(suite.started.slice(0, 16).replace("T", " "))}</b> UTC</span>
   </div>
@@ -372,7 +378,7 @@ details .body { padding: 10px 4px 18px; display: grid; gap: 10px; }
   </table></div>
 </section>
 
-${coverageSection(variants, coverage)}
+${coverageSection(variants, coverage, set)}
 
 <section>
   <h2>Tools used</h2>
@@ -404,6 +410,7 @@ ${coverageSection(variants, coverage)}
             <span>in tools <b>${seconds(run.trace.toolMs / 1000)}</b></span><span>guide read <b>${run.trace.guideRead ? "yes" : "no"}</b></span>
             <span>ran tests <b>${run.trace.agentRanTests ? "yes" : "no"}</b></span><span>files left <b>${run.projectChanges?.length ?? 0}</b></span>
             <span>leftovers removed before <b>${run.reset?.removedLeftovers ?? 0}</b></span>
+            ${run.disruption ? `<span>disrupted <b>${run.disruption.fired ? `after ${esc(run.disruption.after)}, at ${seconds(run.disruption.atMs / 1000)}` : "never"}</b>${run.disruption.error ? ` <em>${esc(run.disruption.error)}</em>` : ""}</span>` : ""}
             ${run.coverage ? `<span>tools used <b>${run.coverage.toolsUsed}</b> of ${run.coverage.toolCount}</span><span>options used <b>${run.coverage.optionsUsed}</b> of ${run.coverage.optionCount}</span>` : ""}</div>
           ${run.coverage ? `<p>${Object.entries(run.coverage.tools).map(([name, tool]) => `<span class="chip">${esc(name)}${tool.used.length ? ` <b>${esc(tool.used.join(" "))}</b>` : ""}${tool.ok < tool.calls ? ` <em>${tool.calls - tool.ok} failed</em>` : ""}</span>`).join(" ")}</p>` : ""}
           ${o.checks?.length ? `<ul class="checks">${o.checks.map((c) => `<li class="${c.ok ? "" : "bad"}">${c.ok ? "passed" : "failed"}: ${esc(c.name)}</li>`).join("")}</ul>` : ""}

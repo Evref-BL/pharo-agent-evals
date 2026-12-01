@@ -1,7 +1,7 @@
 // The result of a run is what the task's hidden tests and checks say once the
 // agent has stopped, never what the agent says, and never tests it added.
 import { pharo } from "./exec.js";
-import { installPackage } from "./project.js";
+import { installPackage, taskContext } from "./project.js";
 import { testSelectors } from "./tasks.js";
 
 export function parseTestRun(text) {
@@ -22,7 +22,7 @@ function gradeTests(project, task) {
 
 export async function grade(project, task) {
   const tests = gradeTests(project, task);
-  const checks = (await task.module.check?.({ project, agentDir: project.agentDir, taskDir: task.dir })) ?? [];
+  const checks = (await task.module.check?.(taskContext(project, task))) ?? [];
   const passed = tests.passed + checks.filter((each) => each.ok).length;
   const expected = tests.expected + checks.length;
   return {

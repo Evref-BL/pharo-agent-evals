@@ -1,43 +1,66 @@
 // The images a run leaves behind: the harness's own, and any an agent made.
-// Pharo Launcher keeps an image until it is deleted, whatever plexus.json says.
+// An image is a directory in PLexus's store until something deletes it.
 import fs from "node:fs";
 import path from "node:path";
-import { run } from "./exec.js";
+import { must, run } from "./exec.js";
 
-/** The image ids a project's plexus.json declares. */
-export function declaredImages(dir) {
-  const file = path.join(dir, "plexus.json");
-  if (!fs.existsSync(file)) return [];
-  return JSON.parse(fs.readFileSync(file, "utf8")).images.map((image) => image.id);
-}
-
-/** Stop a declared image and delete it from Pharo Launcher. */
-export function deleteImage(dir, id) {
-  run("pharo-agent", ["image", "stop", id], { cwd: dir, timeout: 120_000 });
-  const deleted = run("plexus", ["image", "delete", id, "--project-path", dir], { cwd: dir, timeout: 120_000 });
-  if (deleted.status !== 0) throw new Error(`could not delete image ${id} of ${dir}:\n${deleted.stderr || deleted.stdout}`);
-}
-
-/** Every image a project declares, stopped and deleted. */
-export function deleteProjectImages(dir) {
-  run("pharo-agent", ["image", "stop", "--all"], { cwd: dir, timeout: 120_000 });
-  for (const id of declaredImages(dir)) deleteImage(dir, id);
+/** The scope a project's images live under, as the plugin's init wrote it. */
+export function scopeOf(dir) {
+  const file = path.join(dir, ".pharo-agent", "config.json");
+  return JSON.parse(fs.readFileSync(file, "utf8")).scope;
 }
 
 /**
- * An image no plexus.json declares any more, deleted by its Pharo Launcher
- * name. PLexus deletes only what a project declares, so a throwaway project
- * declares it under that literal name.
+ * Whether the plugin's image commands take --json, as its usage says. After
+ * 0.18.0 they print text, and with --json the JSON they printed before;
+ * 0.18.0 prints that JSON with no flag, and refuses --json.
  */
-export function deleteOrphanImage(imageName, scratchDir) {
-  const dir = fs.mkdtempSync(path.join(scratchDir, "orphan-"));
-  try {
-    fs.writeFileSync(path.join(dir, "plexus.json"), `${JSON.stringify({
-      id: "orphan", name: "orphan",
-      images: [{ id: "orphan", imageName, mcp: { loadScript: "pharo/load-mcp.st" }, create: { kind: "template", templateName: "Pharo 14.0 - 64bit (next stable)" } }],
-    }, null, 2)}\n`);
-    deleteImage(dir, "orphan");
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+export const takesJson = (usage) => /^\s*pharo-agent image list \[--json\]/m.test(usage);
+
+let jsonFlag;
+
+/** An image command's answer as JSON, from whichever plugin is pinned. */
+export function imageCommand(dir, args, options = {}) {
+  jsonFlag ??= takesJson(must("pharo-agent", ["image", "list", "--help"])) ? ["--json"] : [];
+  return JSON.parse(must("pharo-agent", ["image", ...args, ...jsonFlag], { cwd: dir, ...options }));
+}
+
+/** A project's images as PLexus lists them now: name, running, pids, path... */
+export function listImages(dir) {
+  return imageCommand(dir, ["list"], { timeout: 120_000 }).images;
+}
+
+/** Start an image unless a VM already runs it: a start refuses a running image. */
+export function ensureRunning(dir, name) {
+  const image = listImages(dir).find((each) => each.name === name);
+  if (image?.running) return;
+  must("pharo-agent", ["image", "start", name], { cwd: dir, timeout: 15 * 60_000 });
+}
+
+/** The names of a project's images. */
+export function projectImages(dir) {
+  if (!fs.existsSync(path.join(dir, ".pharo-agent", "config.json"))) return [];
+  return listImages(dir).map((image) => image.name);
+}
+
+/**
+ * Stop an image and delete it. Through the plugin, so its projection record
+ * goes too; whoever started the VM, a stop kills it.
+ */
+export function deleteImage(dir, name) {
+  run("pharo-agent", ["image", "stop", name], { cwd: dir, timeout: 120_000 });
+  const deleted = run("pharo-agent", ["image", "delete", name], { cwd: dir, timeout: 120_000 });
+  if (deleted.status !== 0) throw new Error(`could not delete image ${name} of ${dir}:\n${deleted.stderr || deleted.stdout}`);
+}
+
+/** Every image of a project, stopped and deleted. */
+export function deleteProjectImages(dir) {
+  for (const name of projectImages(dir)) deleteImage(dir, name);
+}
+
+/** An image of no project, by its directory name in PLexus's store. */
+export function deleteOrphanImage(diskName) {
+  run("plexus", ["image", "stop", diskName], { timeout: 120_000 });
+  const deleted = run("plexus", ["image", "delete", diskName], { timeout: 120_000 });
+  if (deleted.status !== 0) throw new Error(`could not delete image ${diskName}:\n${deleted.stderr || deleted.stdout}`);
 }
