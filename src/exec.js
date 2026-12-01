@@ -25,9 +25,15 @@ export const defaultWork = process.env.PHARO_EVALS_WORK ?? path.join(os.tmpdir()
  * VMs, templates and bases are then the evals' own: building a base for one
  * MCP pin deletes the bases of every other pin in its home, so an unreleased
  * pin would delete the user's, and the user's next image the evals'.
+ *
+ * Their configuration too: a machine that joined a telemetry study holds its
+ * settings in ~/.config/plexus and ~/.config/pharo-mcp, which no OTEL_
+ * variable overrides, and an eval's calls are not an agent's work. OpenCode's
+ * runs get a configuration directory of their own as well (suite.js).
  */
 export function usePlexusHome(work) {
   process.env.PLEXUS_HOME = path.join(work, "plexus");
+  process.env.XDG_CONFIG_HOME = path.join(work, "config");
 }
 
 /** The version of a package installed here. */

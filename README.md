@@ -83,7 +83,9 @@ could leak into a run. PLexus has its home there too (`PLEXUS_HOME` is
 `plexus/` in the work directory), so the evals' images, VMs, templates and
 bases are their own: a base built for an unreleased MCP would otherwise
 delete the user's. Each project's images live in that store under the
-project's scope, its directory name. OpenCode reads none of the user's configuration.
+project's scope, its directory name. `XDG_CONFIG_HOME` is `config/` there as well, so
+PLexus and MCP read none of the user's settings, and a machine that joined a
+telemetry study does not report the evals' calls as an agent's work. OpenCode reads none of the user's configuration.
 
 Before every run the variant's image is stopped and started again from its
 files as the project's first prepare found them (`src/pristine.js`), so
