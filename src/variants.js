@@ -1,62 +1,55 @@
 // A variant is one way of setting up what the agent gets. Each runs in a
-// project of its own, with an image of its own, made and reset through the plugin in a project the agent never
-// sees unless the variant is the plugin's.
+// project of its own, with an image of its own.
 //
-// standaloneMcp: Pharo MCP alone. The image serves MCP on this port and the
-//   agent's project is what `pharo-mcp install --host opencode` leaves.
-// mcpServer: the plugin's MCP server, `pharo-agent mcp`, registered in the
-//   image's own project, which is the agent's.
-// projection: PIFS alone. The image's code from the packages named is
-//   mounted in the agent's project at `mount`, with PIFS's agent guide, and no
-//   MCP server. Only with PHARO_EVALS_PROJECTION=1.
-// plexusMcp: PLexus alone, `plexus mcp`, on the image's project.
-// codeMode: OpenCode 2's code mode stays on, with its JavaScript execute
+// standaloneMcp: Pharo MCP alone. The agent's project is what
+//   `pharo-mcp install --host opencode` leaves, and talks to the server of
+//   the image without PLexus in between.
+// plugin: the project is what `pharo-agent install --host opencode` leaves:
+//   the plugin's skills, and PLexus's server. Without it, and with neither
+//   of the others, the project has PLexus's server alone.
+// codeMode: OpenCode's code mode stays on, with its JavaScript execute
 //   tool. Every other variant has it off: see hostConfig.
 export const variants = {
   mcp: {
     id: "mcp",
     label: "MCP alone",
-    description: "One image serving Pharo MCP on port 4000, and a project set up by pharo-mcp install --host opencode: with code mode off for that server, so the image tools are the agent's own tools; no plugin, PLexus or projection.",
-    standaloneMcp: { port: 4000, codemode: false },
+    description: "One image, and a project set up by pharo-mcp install --host opencode to talk to its MCP server, with code mode off for that server, so the image tools are the agent's own tools; no PLexus or plugin.",
+    standaloneMcp: true,
   },
   "mcp-codemode": {
     id: "mcp-codemode",
     label: "MCP alone, code mode",
-    description: "The same, with the OpenCode config exactly as pharo-mcp install writes it: OpenCode 2's code mode puts the image tools inside its JavaScript execute tool, found through search.",
-    standaloneMcp: { port: 4001 },
+    description: "The same, with code mode as pharo-mcp install leaves it, on: OpenCode's code mode puts the image tools inside its JavaScript execute tool, found through search.",
+    standaloneMcp: true,
     codeMode: true,
-  },
-  "plugin-mcp": {
-    id: "plugin-mcp",
-    label: "Plugin MCP server",
-    description: "The plugin's MCP server, pharo-agent mcp, registered in the project's OpenCode config with code mode off, and no projection: what Claude Code users get, on OpenCode.",
-    mcpServer: true,
-  },
-  pifs: {
-    id: "pifs",
-    label: "PIFS alone",
-    description: "The image's Eval packages mounted in the project at pharo-image-fs/, with PIFS's own agent guide; no MCP server, so the mount and the host's file tools are all there is.",
-    projection: { mount: "pharo-image-fs", packages: ["Eval"] },
   },
   plexus: {
     id: "plexus",
     label: "PLexus alone",
-    description: "plexus mcp registered in the project's OpenCode config, on a PLexus project the harness made: the images it declares, and the tools of each running image.",
-    plexusMcp: true,
+    description: "plexus mcp registered in the project's OpenCode config with code mode off: the project's images, and the tools of each running one.",
+  },
+  plugin: {
+    id: "plugin",
+    label: "Plugin",
+    description: "A project set up by pharo-agent install --host opencode, with code mode off for its server: the same server as PLexus alone, and the plugin's skills.",
+    plugin: true,
   },
 };
 
+/** An OpenCode config file's content. */
+export const opencodeConfig = (config) => ({ $schema: "https://opencode.ai/config.json", ...config });
+
+/** Rules for OpenCode's config, in its order: the last one that matches a call decides. */
+export const rules = (effect, action, resources = ["*"]) => resources.map((resource) => ({ action, resource, effect }));
+
 /**
- * What OpenCode's config adds to the global and the project's for a
- * variant's runs. With code mode off, OpenCode still offers `execute`, which
- * then holds only OpenCode's own tools, and answers an MCP tool called there
- * as unknown; with `execute` denied, OpenCode offers those tools of its own
- * (sessions, worktrees, models, MCP resources) as plain tools instead, so
- * they are denied too. So is `question`, which a headless run cancels.
- * OpenCode 2.2 files worktree_remove under the edit permission, which the
- * agent needs, so that one stays offered.
+ * What a variant's runs add to config/opencode.json, which denies every tool
+ * but those it names: a tool that a later OpenCode brings changes no run
+ * until it is named there. Code mode needs its own tools back. Without it,
+ * OpenCode would still offer `execute`, holding only tools of its own, and
+ * with `execute` denied, those tools one by one.
  */
 export function hostConfig(variant) {
-  if (variant.codeMode) return {};
-  return { permission: { execute: "deny", question: "deny", "opencode_*": "deny" } };
+  if (!variant.codeMode) return {};
+  return { permissions: ["execute", "question", "opencode_*"].flatMap((action) => rules("allow", action)) };
 }

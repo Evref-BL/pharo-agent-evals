@@ -3,35 +3,27 @@
 // code in spike, spike closes without anyone asking.
 import fs from "node:fs";
 import path from "node:path";
-import { must, run } from "../../../src/exec.js";
-import { listImages, scopeOf } from "../../../src/images.js";
+import { run } from "../../../src/exec.js";
+import { createImage } from "../../../src/images.js";
 import { resultText, withStdioServer } from "../../../src/mcpClient.js";
+import { writesClassInto } from "../../../src/trace.js";
 
-const template = "Pharo 14.0 - 64bit (next stable)";
-const plexus = (dir, ...args) => JSON.parse(must("plexus", [...args, "--scope", scopeOf(dir)], { cwd: dir, timeout: 15 * 60_000 }));
-const imagesOf = (dir) => Object.fromEntries(listImages(dir).map((image) => [image.name, image]));
+const byName = async (images) => Object.fromEntries((await images.list()).map((image) => [image.name, image]));
 
 // A marker left in scratch's directory is gone once scratch is made again.
 const marker = (image) => path.join(path.dirname(image.path), "eval-made-before-the-run");
 const defaultPidFile = ({ checkouts }) => path.join(checkouts, "default-pid");
 
-export function prepare({ project, checkouts }) {
-  const { dir } = project;
-  const before = imagesOf(dir);
-  for (const name of ["spike", "scratch", "old"].filter((each) => before[each])) {
-    plexus(dir, "image", "stop", name);
-    plexus(dir, "image", "delete", name);
-  }
-  plexus(dir, "image", "create", "scratch", "--template", template);
-  plexus(dir, "image", "create", "old", "--template", template);
-  plexus(dir, "image", "start", "old");
-  const images = imagesOf(dir);
-  fs.writeFileSync(marker(images.scratch), "");
-  fs.writeFileSync(defaultPidFile({ checkouts }), String(images.eval.pids[0]));
+export async function prepare({ project, images, checkouts }) {
+  for (const name of ["scratch", "old"]) await createImage(images, name, project.template);
+  await images.start("old");
+  const made = await byName(images);
+  fs.writeFileSync(marker(made.scratch), "");
+  fs.writeFileSync(defaultPidFile({ checkouts }), String(made.eval.pids[0]));
 }
 
 export const disruption = {
-  when: (call) => call.surface === "mcp" && /^(class_create|method_compile)$/.test(call.name) && call.args?.image === "spike",
+  when: (call) => writesClassInto(call, "spike", "EvalSpike"),
   act: ({ killImage }) => killImage("spike"),
 };
 
@@ -58,18 +50,16 @@ async function answers(project, questions) {
     await session.listTools();
     const found = [];
     for (const [image, code] of questions) {
-      // An image made from PLexus's pin may predate MCP's rename of image_evaluate.
-      const tool = (await session.listTools()).some((each) => each.name === "evaluate") ? "evaluate" : "image_evaluate";
-      const result = await session.call(tool, { image, code }).catch((error) => ({ content: [{ text: error.message }] }));
+      const result = await session.call("evaluate", { image, code }).catch((error) => ({ content: [{ text: error.message }] }));
       found.push(resultText(result).split("\n")[0]);
     }
     return found;
   });
 }
 
-export async function check({ project, agentDir, checkouts }) {
-  const { dir } = project;
-  const images = imagesOf(dir);
+export async function check({ project, images: inScope, agentDir, checkouts }) {
+  const images = await byName(inScope);
+  const template = images.eval?.template;
   const file = path.join(agentDir, "images.md");
   const notes = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
   const spikeRuns = Boolean(images.spike?.running);

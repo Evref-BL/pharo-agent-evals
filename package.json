@@ -5,7 +5,7 @@
   "type": "module",
   "license": "Apache-2.0",
   "engines": {
-    "node": ">=22.12"
+    "node": ">=22.15"
   },
   "scripts": {
     "test": "node --test test/*.test.js",
@@ -16,6 +16,12 @@
     "unreleased": "node src/unreleased.js"
   },
   "dependencies": {
-    "@evref-bl/pharo-agent": "0.18.0"
+    "@evref-bl/pharo-agent": "1.11.0",
+    "@evref-bl/pharo-mcp": "4.13.1",
+    "@evref-bl/plexus": "1.11.1",
+    "@opencode/cli": "2.5.1"
+  },
+  "allowScripts": {
+    "@opencode/cli": true
   }
 }

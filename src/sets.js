@@ -4,32 +4,22 @@
 // source of the inventory's tools it counts (see inventory.js).
 //
 // also: other variants the set may run under, to compare surfaces. Their
-// coverage is still counted against the set's own component.
+// coverage is still counted against the set's own component. The plugin is
+// one of these and has no set: it brings skills, and PLexus's server.
 export const sets = {
   mcp: {
     id: "mcp",
     title: "Pharo MCP",
     variant: "mcp",
-    also: ["mcp-codemode", "plugin-mcp"],
+    also: ["mcp-codemode", "plexus", "plugin"],
     counts: "image",
-  },
-  pifs: {
-    id: "pifs",
-    title: "PIFS",
-    variant: "pifs",
-    counts: "pifs",
   },
   plexus: {
     id: "plexus",
     title: "PLexus",
     variant: "plexus",
+    also: ["plugin"],
     counts: "plexus",
-  },
-  plugin: {
-    id: "plugin",
-    title: "Plugin MCP server",
-    variant: "plugin-mcp",
-    counts: "plugin",
   },
 };
 

@@ -8,16 +8,13 @@
 // plugin, plexus and mcp are packed under a version naming their
 // commit and installed in place of the pinned ones; mcp is also loaded by the
 // images the harness creates from then on. --released puts the pins back.
+// A switch takes effect at the next run, whose image is made anew.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { must, repoRoot, st, unreleased, unreleasedDirectory, unreleasedRecord } from "./exec.js";
 
-// A component another depends on is overridden as well as depended on here:
-// the override puts it in the place of the version its dependent pins (the
-// plugin pins PLexus and MCP), and depending on it keeps it
-// at the top of node_modules, where its command is linked into .bin.
 // `directory` is the package's within its repository, and `build` what makes
 // it before a pack that builds nothing itself, run at the repository's root.
 // MCP's package is pharo-mcp, whose install writes the guidance an agent
@@ -30,42 +27,19 @@ import { must, repoRoot, st, unreleased, unreleasedDirectory, unreleasedRecord }
 // script, which are the images an agent creates. Built with an unreleased MCP,
 // it pins that one instead, as its release will pin MCP's: see pinMcp.
 export const components = {
-  plugin: { repository: "pharo-agent-plugin", package: "@evref-bl/pharo-agent", fields: ["dependencies"] },
+  plugin: { repository: "pharo-agent-plugin", package: "@evref-bl/pharo-agent" },
   plexus: {
     repository: "PLexus", directory: "packages/plexus", build: ["run", "build"],
-    package: "@evref-bl/plexus", fields: ["dependencies", "overrides"], pinsMcp: true,
+    package: "@evref-bl/plexus", pinsMcp: true,
   },
   mcp: {
-    repository: "MCP", package: "@evref-bl/pharo-mcp", fields: ["dependencies", "overrides"], script: true, versionFromTag: true,
+    repository: "MCP", package: "@evref-bl/pharo-mcp", script: true, versionFromTag: true,
   },
 };
 
 const manifestFile = path.join(repoRoot, "package.json");
 const readManifest = () => JSON.parse(fs.readFileSync(manifestFile, "utf8"));
 const writeManifest = (manifest) => fs.writeFileSync(manifestFile, `${JSON.stringify(manifest, null, 2)}\n`);
-
-/** What the manifest names for a package, by field: what --released puts back. */
-export const specsOf = (manifest, { fields, package: name }) => Object.fromEntries(fields.map((field) => [field, manifest[field]?.[name] ?? null]));
-
-export function setSpecs(manifest, { package: name }, specs) {
-  for (const [field, spec] of Object.entries(specs)) {
-    if (spec === null) {
-      delete manifest[field]?.[name];
-      if (manifest[field] && !Object.keys(manifest[field]).length) delete manifest[field];
-    } else {
-      manifest[field] = { ...manifest[field], [name]: spec };
-    }
-  }
-}
-
-/**
- * What the manifest names for a packed component: its tarball, and the
- * override pointing at that dependency. An override names the dependency's
- * spec, since a path of its own would be read from the package that depends
- * on it.
- */
-export const packedSpecs = (component, tarball) => Object.fromEntries(component.fields.map((field) => [field,
-  field === "overrides" ? `$${component.package}` : `file:${tarball}`]));
 
 /**
  * The commit's files, never the working tree's, in `destination`; the commit
@@ -128,8 +102,8 @@ export function pinMcp(tree, { version, commit }) {
   edit("packages/plexus/src/images/scripts.ts", /commitish: `v\$\{version\}`,/, `commitish: ${JSON.stringify(commit)},`);
 }
 
-// The images the harness creates file this in instead of loading the
-// release PLexus pins, and forget the repositories the load registered, as
+// The image the harness copies for each run files this in instead of loading
+// the release PLexus pins, and forget the repositories the load registered, as
 // PLexus's pinned load does: their locations are no checkout of the agent's.
 const mcpScript = ({ checkout, commit, tree }) => `"Written by pharo-agent-evals: MCP at ${commit} of ${checkout}, not a release."
 | registry before |
@@ -162,15 +136,13 @@ function build(id, ref, record, manifest) {
     entry.script = path.join(unreleasedDirectory, `${component.repository}-${short}.st`);
     fs.writeFileSync(entry.script, mcpScript({ checkout, commit, tree }));
   }
-  if (component.package) {
-    const { version, file } = packCommit(component, exported, unreleasedDirectory, label);
-    entry.version = version;
-    entry.tarball = path.relative(repoRoot, file);
-    // What the manifest named before any build, to put back.
-    entry.replaced = record[id] ? record[id].replaced : specsOf(manifest, component);
-    setSpecs(manifest, component, packedSpecs(component, entry.tarball));
-  }
-  console.log(`${id}: ${component.repository} at ${short} (${ref})${entry.version ? `, ${entry.version}` : ""}`);
+  const { version, file } = packCommit(component, exported, unreleasedDirectory, label);
+  entry.version = version;
+  entry.tarball = path.relative(repoRoot, file);
+  // What the manifest named before any build, to put back.
+  entry.replaced = record[id]?.replaced ?? manifest.dependencies[component.package];
+  manifest.dependencies[component.package] = `file:${entry.tarball}`;
+  console.log(`${id}: ${component.repository} at ${short} (${ref}), ${version}`);
   return entry;
 }
 
@@ -185,12 +157,12 @@ function main() {
   const manifest = readManifest();
   if (options.released) {
     for (const [id, entry] of Object.entries(unreleased)) {
-      if (components[id]?.package) setSpecs(manifest, components[id], entry.replaced);
+      manifest.dependencies[components[id].package] = entry.replaced;
     }
     writeManifest(manifest);
     fs.rmSync(unreleasedDirectory, { recursive: true, force: true });
     must("npm", ["install", "--no-audit", "--no-fund"], { cwd: repoRoot, timeout: 10 * 60_000 });
-    console.log("back to the released components; npm run clean makes the images again");
+    console.log("back to the released components");
     return;
   }
   if (!positionals.length) throw new Error(`name the components to build: ${Object.keys(components).join(", ")}`);
@@ -203,10 +175,7 @@ function main() {
   for (const [id, ref] of builds) record[id] = build(id, ref, record, manifest);
   fs.writeFileSync(unreleasedRecord, `${JSON.stringify(record, null, 2)}\n`);
   writeManifest(manifest);
-  if (builds.some(([id]) => components[id].package)) {
-    must("npm", ["install", "--no-audit", "--no-fund"], { cwd: repoRoot, timeout: 10 * 60_000 });
-  }
-  if (record.mcp) console.log("images made from now on load that MCP; npm run clean makes the existing ones again");
+  must("npm", ["install", "--no-audit", "--no-fund"], { cwd: repoRoot, timeout: 10 * 60_000 });
 }
 
 // Run as a script; imported, as by its tests, it only defines.

@@ -1,0 +1,11 @@
+{
+  "title": "Try a class in a second image, which closes meanwhile",
+  "draws": {
+    "image_templates": [],
+    "image_create": ["template", "category"],
+    "image_start": [],
+    "image_list": [],
+    "image_stop": ["image[]", "save"],
+    "forwarded": ["image"]
+  }
+}

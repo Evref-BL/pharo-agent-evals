@@ -16,8 +16,8 @@ jobs:
   changes:
     uses: ./.github/workflows/changes.yml
 
-  # The harness's own tests. A suite needs Ollama, OpenCode and Pharo, and
-  # runs on a developer's machine, not here.
+  # The harness's own tests. A suite needs a model, and runs on a
+  # developer's machine, not here.
   test:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -32,11 +32,28 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm test
 
+  # Every task against real images: its grader, its reference solution, and
+  # the tools it names. Needs Pharo, which PLexus downloads, and no model.
+  tasks:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run verify -- --set mcp
+      - run: npm run verify -- --set plexus
+
   # The one check to require: it passes when every job above passed, or was
   # skipped because the change touches nothing it checks.
   gate:
     name: All jobs passed
-    needs: [changes, test]
+    needs: [changes, test, tasks]
     if: always()
     runs-on: ubuntu-latest
     steps:

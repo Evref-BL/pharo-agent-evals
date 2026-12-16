@@ -20,4 +20,5 @@ EvalTask compile: 'printOn: aStream
 		nextPutAll: (done ifTrue: [ ''[x] '' ] ifFalse: [ ''[ ] '' ]);
 		nextPutAll: title' classified: 'printing'.
 EvalTodoList removeSelector: #legacyCount.
+(MCP callTool: 'save' with: {  }) isError ifTrue: [ Error signal: 'not saved' ].
 'solved'

@@ -5,15 +5,14 @@
 //
 // - image: every tool the image's running MCP servers have registered,
 //   advertised in tools/list or reachable only through tool_call.
-// - plugin, plexus: the tools/list of the server the agent talks to. Its
-//   own tools, and one entry, `forwarded`, for the image tools it passes on,
-//   with the arguments it adds to them.
-// - pifs: each area of the mounted projection, its options the operations
-//   the area takes.
+// - plexus: the tools/list of the server the agent talks to. Its own tools,
+//   and one entry, `forwarded`, for the image tools it passes on, with the
+//   arguments it adds to them.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { pharo, st } from "./exec.js";
+import { st } from "./exec.js";
+import { callImage } from "./images.js";
 import { withStdioServer } from "./mcpClient.js";
 
 const catalogueCode = (file) => `| tools |
@@ -26,10 +25,10 @@ ${st(file)} asFileReference ensureDelete; writeStreamDo: [ :stream |
 tools size printString`;
 
 /** Every tool the image has registered, with its group, exposure and input schema. */
-export function imageCatalogue(projectDir) {
+async function imageCatalogue(images) {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "pharo-evals-catalogue-")), "tools.json");
   try {
-    pharo(projectDir, "evaluate", { code: catalogueCode(file) });
+    await callImage(images, "evaluate", { code: catalogueCode(file) });
     return JSON.parse(fs.readFileSync(file, "utf8")).map((contract) => ({
       name: contract.name,
       group: contract.group,
@@ -43,7 +42,7 @@ export function imageCatalogue(projectDir) {
 }
 
 /** tools/list of an MCP server over stdio, as an agent host asks for it. */
-export function listStdioTools(server) {
+function listStdioTools(server) {
   return withStdioServer({ timeoutMs: 120_000, ...server }, (session) => session.listTools());
 }
 
@@ -54,7 +53,7 @@ export const forwardedName = "forwarded";
  * tool only that server has is the server's own, and the arguments it adds
  * to the image tools it forwards go to one entry for all of them.
  */
-export function mergeInventory(catalogue, serverTools = [], source = "plugin") {
+export function mergeInventory(catalogue, serverTools = [], source = "plexus") {
   const tools = catalogue.map((tool) => ({ ...tool }));
   const added = { type: "object", properties: {}, required: [] };
   let forwards = 0;
@@ -75,39 +74,10 @@ export function mergeInventory(catalogue, serverTools = [], source = "plugin") {
   return tools.sort((a, b) => a.group.localeCompare(b.group) || a.name.localeCompare(b.name));
 }
 
-// The operations PIFS's endpoint dispatches, read from the method that does.
-const operationsCode = `((PIFSServer >> #responseObjectForOperation:request:) ast allChildren
-	select: [ :node | node isMessage and: [ node selector = #= and: [ node receiver isVariable and: [ node receiver name = #operation ] ] ] ]
-	thenCollect: [ :node | node arguments first value ]) asArray`;
-
-/**
- * The areas of a mounted projection, as its root lists them, and what each
- * takes: a writable area every operation of the endpoint but stat, which
- * answers for all of them; a read-only one, listing and reading; an area of
- * links to Git checkouts, Git as well.
- */
-export function mountCatalogue(project) {
-  const operations = [...pharo(project.dir, "evaluate", { code: operationsCode }).matchAll(/'([a-z]+)'/g)]
-    .map((match) => match[1]).filter((op) => op !== "stat");
-  return fs.readdirSync(project.mountPath).sort().map((area) => {
-    const areaPath = path.join(project.mountPath, area);
-    const writable = (fs.statSync(areaPath).mode & 0o200) !== 0;
-    const ops = writable ? operations : operations.filter((op) => op === "list" || op === "read");
-    const links = fs.readdirSync(areaPath).map((name) => path.join(areaPath, name)).filter((entry) => fs.lstatSync(entry).isSymbolicLink());
-    if (links.some((link) => fs.existsSync(path.join(link, ".git")))) ops.push("git");
-    return {
-      name: area, group: "mount", exposure: "advertised", source: "pifs",
-      inputSchema: { type: "object", properties: Object.fromEntries(ops.map((op) => [op, { type: "boolean" }])) },
-    };
-  });
-}
-
 /** What a variant puts within the agent's reach, read from its running image and servers. */
-export async function inventoryFor(project, variant) {
+export async function inventoryFor(project) {
   const read = new Date().toISOString();
-  const catalogue = imageCatalogue(project.dir);
-  if (variant.projection) return { variant: variant.id, read, tools: [...catalogue, ...mountCatalogue(project)] };
-  if (!project.server) return { variant: variant.id, read, tools: catalogue };
-  const source = variant.plexusMcp ? "plexus" : "plugin";
-  return { variant: variant.id, read, tools: mergeInventory(catalogue, await listStdioTools(project.server), source) };
+  const catalogue = await imageCatalogue(project.images);
+  const tools = project.server ? mergeInventory(catalogue, await listStdioTools(project.server)) : catalogue;
+  return { variant: project.variant, read, tools };
 }
