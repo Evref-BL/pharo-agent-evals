@@ -1,8 +1,9 @@
 // A variant is one way of setting up what the agent gets. Each runs in a
 // project of its own, with an image of its own.
 //
-// standaloneMcp: Pharo MCP alone. The image serves MCP on this port and the
-//   agent's project is what `pharo-mcp install --host opencode` leaves.
+// standaloneMcp: Pharo MCP alone. The agent's project is what
+//   `pharo-mcp install --host opencode` leaves, and talks to the server of
+//   the image without PLexus in between.
 // plugin: the project is what `pharo-agent install --host opencode` leaves:
 //   the plugin's skills, and PLexus's server. Without it, and with neither
 //   of the others, the project has PLexus's server alone.
@@ -12,14 +13,14 @@ export const variants = {
   mcp: {
     id: "mcp",
     label: "MCP alone",
-    description: "One image serving Pharo MCP on port 4000, and a project set up by pharo-mcp install --host opencode, with code mode off for that server, so the image tools are the agent's own tools; no PLexus or plugin.",
-    standaloneMcp: { port: 4000, codemode: false },
+    description: "One image, and a project set up by pharo-mcp install --host opencode to talk to its MCP server, with code mode off for that server, so the image tools are the agent's own tools; no PLexus or plugin.",
+    standaloneMcp: true,
   },
   "mcp-codemode": {
     id: "mcp-codemode",
     label: "MCP alone, code mode",
-    description: "The same, with the OpenCode config exactly as pharo-mcp install writes it: OpenCode's code mode puts the image tools inside its JavaScript execute tool, found through search.",
-    standaloneMcp: { port: 4001 },
+    description: "The same, with code mode as pharo-mcp install leaves it, on: OpenCode's code mode puts the image tools inside its JavaScript execute tool, found through search.",
+    standaloneMcp: true,
     codeMode: true,
   },
   plexus: {

@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { binDirectory, must, runEnvironment, st } from "./exec.js";
-import { callImage, createImage, deleteImages, imageId, imageNamed, imagesIn, Unanswered } from "./images.js";
+import { callImage, createImage, deleteImages, imageId, imageNamed, imagesIn } from "./images.js";
 import { opencodeConfig } from "./variants.js";
 
 export async function installPackage(images, { name, directory }) {
@@ -23,14 +23,16 @@ export function fillIn(code, { agentDir, taskDir, checkouts = "" }) {
     .replaceAll("{{checkouts}}", literal(checkouts));
 }
 
+const asEval = ["-c", "user.name=eval", "-c", "user.email=eval@localhost"];
+
 /** The agent's project: a Git repository whose one commit holds what `fill` writes. */
-function makeAgentProject(agentDir, fill, message) {
+async function makeAgentProject(agentDir, fill, message) {
   fs.rmSync(agentDir, { recursive: true, force: true });
   fs.mkdirSync(agentDir, { recursive: true });
   must("git", ["init", "-q", "-b", "main"], { cwd: agentDir });
-  fill();
+  await fill();
   must("git", ["add", "-A"], { cwd: agentDir });
-  must("git", ["-c", "user.name=eval", "-c", "user.email=eval@localhost", "commit", "-q", "-m", message], { cwd: agentDir });
+  must("git", [...asEval, "commit", "-q", "-m", message], { cwd: agentDir });
 }
 
 /** Change the one server an OpenCode config names, and answer it. */
@@ -62,13 +64,11 @@ export async function prepareProject({ work, variant, template }) {
   await project.images.start(imageId);
 
   if (variant.standaloneMcp) {
-    await serveStandalone(project);
-    const { port, codemode } = variant.standaloneMcp;
-    makeAgentProject(agentDir, () => {
+    await makeAgentProject(agentDir, async () => {
       must("pharo-mcp", ["install", "--host", "opencode"], { cwd: agentDir });
       // OpenCode's code mode puts MCP tools inside its JavaScript execute
       // tool, where a model has to search for them before it can call one.
-      changeServer(agentDir, { url: `http://127.0.0.1:${port}`, ...(codemode !== undefined && { codemode }) });
+      await pointAtImage(project, variant.codeMode ? {} : { codemode: false });
     }, "project as pharo-mcp install left it");
     return project;
   }
@@ -78,7 +78,7 @@ export async function prepareProject({ work, variant, template }) {
   // its directory's.
   const command = [path.join(binDirectory, "plexus"), "mcp", "--project", "."];
   const environment = { PLEXUS_SCOPE: scope };
-  makeAgentProject(agentDir, () => {
+  await makeAgentProject(agentDir, () => {
     if (variant.plugin) must("pharo-agent", ["install", "--host", "opencode"], { cwd: agentDir });
     else fs.writeFileSync(path.join(agentDir, "opencode.json"), JSON.stringify(opencodeConfig({ mcp: { servers: { plexus: { type: "local" } } } })));
     changeServer(agentDir, { command, environment, codemode: false });
@@ -88,11 +88,12 @@ export async function prepareProject({ work, variant, template }) {
   return project;
 }
 
-/** Have the image serve MCP on a port decided in advance, beside the one PLexus gave it. */
-async function serveStandalone({ images, standaloneMcp: { port } }) {
-  // Fails when something else listens there, and answers the server already
-  // there in an image that was saved running it.
-  await callImage(images, "evaluate", { code: `MCP startOnPort: ${port}. 'started'` }, { waitMs: 10_000 });
+/**
+ * Have the project's OpenCode config name the server of the image, which
+ * takes another port at every start.
+ */
+async function pointAtImage({ agentDir, images }, change = {}) {
+  changeServer(agentDir, { url: (await images.endpoint(imageId)).url, ...change });
 }
 
 /** Set one task up: its packages, the files it puts in the project, and its setup code. */
@@ -106,31 +107,23 @@ export async function setUpTask(project, task) {
     const code = fillIn(fs.readFileSync(path.join(task.dir, task.setup), "utf8"), context);
     await callImage(project.images, "evaluate", { code });
   }
-  if (task.restart) await restartUnsaved(project);
+  if (!task.restart) return;
+  await restartUnsaved(project);
+  if (project.standaloneMcp) {
+    await pointAtImage(project);
+    must("git", [...asEval, "commit", "-q", "--amend", "--no-edit", "opencode.json"], { cwd: project.agentDir });
+  }
 }
 
 /**
  * Stop the image without saving it and start it again, as a person who
  * quit without saving would: what setup changed since the image was last
  * saved is gone, and the history Epicea wrote of it stays in the image's
- * history directory. Answers what `then` does with the image started.
- *
- * An image saved by code run in a call, with a second server in it, starts
- * all its servers once more as that call resumes. A call that comes at that
- * moment is lost, sometimes with every call after it, so the start and what
- * follows are done again, from the same file.
+ * history directory.
  */
-export async function restartUnsaved(project, then = () => {}) {
-  for (let attempt = 1; ; attempt += 1) {
-    await project.images.stop(imageId);
-    await project.images.start(imageId);
-    try {
-      if (project.standaloneMcp) await serveStandalone(project);
-      return await then();
-    } catch (error) {
-      if (attempt === 3 || !(error instanceof Unanswered)) throw error;
-    }
-  }
+export async function restartUnsaved(project) {
+  await project.images.stop(imageId);
+  await project.images.start(imageId);
 }
 
 /**

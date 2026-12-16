@@ -1,6 +1,6 @@
 // The result of a run is what the task's hidden tests and checks say once the
 // agent has stopped, never what the agent says, and never tests it added.
-import { callImage, imageId, imageNamed } from "./images.js";
+import { callImage, imageId } from "./images.js";
 import { installPackage, restartUnsaved, taskContext } from "./project.js";
 import { testSelectors } from "./tasks.js";
 
@@ -14,14 +14,12 @@ export function parseTestRun(text) {
 async function gradeTests(project, task) {
   const methods = task.grade.tests.flatMap((className) => testSelectors(task, className).map((selector) => `${className}>>#${selector}`));
   if (!methods.length) return { passed: 0, expected: 0 };
-  const run = async () => {
-    for (const source of task.grade.packages) await installPackage(project.images, source);
-    return callImage(project.images, "test_run", { methods, timeoutSeconds: 120 });
-  };
   // An agent may have stopped the image, its work saved. A task that asks for
   // a save is graded on what the image holds once started again.
-  const stopped = (await imageNamed(project.images, imageId))?.state === "stopped";
-  const text = task.grade.restart || stopped ? await restartUnsaved(project, run) : await run();
+  if (task.grade.restart) await restartUnsaved(project);
+  else await project.images.start(imageId);
+  for (const source of task.grade.packages) await installPackage(project.images, source);
+  const text = await callImage(project.images, "test_run", { methods, timeoutSeconds: 120 });
   const result = parseTestRun(text);
   return { ran: result.ran, passed: result.passed ?? 0, error: result.error, expected: methods.length, detail: text.slice(0, 4000) };
 }
