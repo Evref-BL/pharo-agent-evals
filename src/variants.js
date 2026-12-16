@@ -6,16 +6,13 @@
 // plugin: the project is what `pharo-agent install --host opencode` leaves:
 //   the plugin's skills, and PLexus's server. Without it, and with neither
 //   of the others, the project has PLexus's server alone.
-// projection: PIFS alone. The image's code from the packages named is
-//   mounted in the agent's project at `mount`, with PIFS's agent guide, and no
-//   MCP server. Only with PHARO_EVALS_PROJECTION=1.
 // codeMode: OpenCode's code mode stays on, with its JavaScript execute
 //   tool. Every other variant has it off: see hostConfig.
 export const variants = {
   mcp: {
     id: "mcp",
     label: "MCP alone",
-    description: "One image serving Pharo MCP on port 4000, and a project set up by pharo-mcp install --host opencode, with code mode off for that server, so the image tools are the agent's own tools; no PLexus, plugin or projection.",
+    description: "One image serving Pharo MCP on port 4000, and a project set up by pharo-mcp install --host opencode, with code mode off for that server, so the image tools are the agent's own tools; no PLexus or plugin.",
     standaloneMcp: { port: 4000, codemode: false },
   },
   "mcp-codemode": {
@@ -35,12 +32,6 @@ export const variants = {
     label: "Plugin",
     description: "A project set up by pharo-agent install --host opencode, with code mode off for its server: the same server as PLexus alone, and the plugin's skills.",
     plugin: true,
-  },
-  pifs: {
-    id: "pifs",
-    label: "PIFS alone",
-    description: "The image's Eval packages mounted in the project at pharo-image-fs/, with PIFS's own agent guide; no MCP server, so the mount and the host's file tools are all there is.",
-    projection: { mount: "pharo-image-fs", packages: ["Eval"] },
   },
 };
 

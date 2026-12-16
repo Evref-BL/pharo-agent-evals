@@ -1,19 +1,17 @@
 // What a run starts from: a project for the agent, an image, and what the
 // variant gives the agent to reach it. Both are made anew before every run,
-// so a run never sees what an earlier one left behind; only PIFS's variant
-// keeps its own (projection.js).
+// so a run never sees what an earlier one left behind.
 import fs from "node:fs";
 import path from "node:path";
 import { binDirectory, must, runEnvironment, st } from "./exec.js";
 import { callImage, createImage, deleteImages, imageId, imageNamed, imagesIn } from "./images.js";
-import { prepareProjection, resetProjection } from "./projection.js";
 import { opencodeConfig } from "./variants.js";
 
 export async function installPackage(images, { name, directory }) {
   await callImage(images, "evaluate", {
     // A snapshot's own install never creates its package, so a package
     // holding only extensions would have them filed under the package its
-    // name extends, Eval-Library for Eval-Library-Legacy.
+    // name extends: Eval-Todo for Eval-Todo-Legacy.
     code: `PackageOrganizer default ensurePackage: ${st(name)}.\n(TonelReader on: ${st(directory)} asFileReference fileName: ${st(name)}) snapshot install.\n'installed'`,
   });
 }
@@ -48,7 +46,7 @@ function changeServer(agentDir, change) {
 /**
  * Make the variant's project and its image, running, with what the variant
  * gives the agent in place: a server registered in the project's OpenCode
- * config, or the PIFS mount and its guide.
+ * config, and the plugin's skills.
  */
 export async function prepareProject({ work, variant, template }) {
   const agentDir = path.join(work, "projects", variant.id);
@@ -56,15 +54,9 @@ export async function prepareProject({ work, variant, template }) {
   const scope = variant.id.replaceAll("-", "_");
   const project = {
     variant: variant.id, agentDir, template, scope, images: imagesIn(scope),
-    checkouts: path.join(work, "checkouts", variant.id), stateDir: path.join(work, "state", variant.id),
+    checkouts: path.join(work, "checkouts", variant.id),
     standaloneMcp: variant.standaloneMcp,
   };
-  if (variant.projection) {
-    fs.mkdirSync(project.checkouts, { recursive: true });
-    await prepareProjection(project, variant.projection);
-    return project;
-  }
-
   await deleteImages(project.images);
   await createImage(project.images, imageId, template);
   await project.images.start(imageId);
@@ -105,7 +97,6 @@ async function serveStandalone({ images, standaloneMcp: { port } }) {
 
 /** Set one task up: its packages, the files it puts in the project, and its setup code. */
 export async function setUpTask(project, task) {
-  const removedLeftovers = project.mountPath ? await resetProjection(project) : undefined;
   for (const source of task.packages) await installPackage(project.images, source);
   fs.rmSync(project.checkouts, { recursive: true, force: true });
   fs.mkdirSync(project.checkouts, { recursive: true });
@@ -116,7 +107,6 @@ export async function setUpTask(project, task) {
     await callImage(project.images, "evaluate", { code });
   }
   if (task.restart) await restartUnsaved(project);
-  return { removedLeftovers };
 }
 
 /**
@@ -126,7 +116,6 @@ export async function setUpTask(project, task) {
  * history directory.
  */
 export async function restartUnsaved(project) {
-  if (project.mountPath) throw new Error(`${project.variant}: a restart needs an image of its own that no mount serves`);
   await project.images.stop(imageId);
   await project.images.start(imageId);
   if (project.standaloneMcp) await serveStandalone(project);

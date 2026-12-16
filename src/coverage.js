@@ -11,9 +11,6 @@
 // A call through tool_call counts for the tool it names, with the arguments
 // it carried, as well as for tool_call itself.
 //
-// Work on a source projection counts for the area of the mount it touched
-// (tonel, critiques, ...), each operation it made there an option.
-//
 // A set counts only its own component's tools: those of the inventory whose
 // source is the set's. A server that forwards the image's tools has one
 // entry for all of them, `forwards`, whose options are the arguments the
@@ -93,13 +90,6 @@ function decoded(value) {
 export function toolCalls(calls) {
   const found = [];
   for (const call of calls) {
-    if (call.surface === "pifs") {
-      for (const { op, path } of call.args?.mount ?? []) {
-        const area = path.split("/")[0];
-        if (area) found.push({ tool: area, args: { [op]: true }, ok: call.ok, via: "mount" });
-      }
-      continue;
-    }
     if (call.surface !== "mcp" && call.surface !== "cli") continue;
     const args = isObject(call.args) ? call.args : {};
     // Code mode can name several tools in one program, with no arguments to read.

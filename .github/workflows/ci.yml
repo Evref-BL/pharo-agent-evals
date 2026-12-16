@@ -48,11 +48,6 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm run verify -- --set mcp
       - run: npm run verify -- --set plexus
-      - name: Install FUSE, which the pifs set mounts with
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq fuse3
-      - run: npm run verify -- --set pifs
-        env:
-          PHARO_EVALS_PROJECTION: 1
 
   # The one check to require: it passes when every job above passed, or was
   # skipped because the change touches nothing it checks.

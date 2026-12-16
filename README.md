@@ -6,14 +6,13 @@ model, so that a change to a tool, a description or the guidance can be
 compared with a number instead of an impression.
 
 - **A task** is a small job in a Pharo image, with a hidden grader.
-- **A set** is the tasks of one component: `mcp`, `pifs` or `plexus`.
+- **A set** is the tasks of one component: `mcp` or `plexus`.
   Together, its tasks are meant to bring out the component's tools and their
   options. Where it applies, something also happens to the agent while it
   works: an image closes, or a colleague changes a method.
 - **A variant** is what the agent gets: one component alone, or the plugin.
-  The plugin has no set of its own, since it adds skills and no tool. The
-  `mcp` and `plexus` sets both run under it, which shows what the skills
-  bring.
+  The plugin has no set of its own, since it adds skills and no tool. Both
+  sets run under it, which shows what the skills bring.
 - **A run** is one headless [OpenCode](https://opencode.ai/) session on one
   task, with a model served by [Ollama](https://ollama.com/).
 - **A suite** runs the tasks of one set several times, under one or more
@@ -48,7 +47,7 @@ npm run suite -- --set plexus --suite plexus-1 --repeats 1
 npm run report -- results/plexus-1
 ```
 
-`verify` needs no model, and CI runs it for every set. It checks that each
+`verify` needs no model, and CI runs it for both sets. It checks that each
 task's grader fails the starting state and passes the reference solution, and
 that the tools and options the task is meant to bring out still exist.
 
@@ -60,8 +59,9 @@ report are in `results/<suite>/`.
 
 A suite stops when the model no longer answers, since such a run says nothing
 of the agent. The same command continues it, and refuses to when a version,
-the model, the tasks or a setting changed. To compare two suites, keep the model and
-the versions of Ollama and OpenCode the same. Each suite records them.
+the model, the tasks or a setting changed. To compare two suites, keep the
+model and the versions of Ollama and OpenCode the same. Each suite records
+them.
 
 ### Components not released yet
 
@@ -73,15 +73,6 @@ npm run unreleased -- plugin plexus mcp   # at origin/main, or --ref <commit>
 npm run unreleased -- --released          # back to the pinned versions
 ```
 
-### PIFS
-
-The `pifs` set mounts the image's code as files, and runs only with
-`PHARO_EVALS_PROJECTION=1`. To measure a change to PIFS before its release,
-`PHARO_EVALS_PIFS_CHECKOUT` names a checkout of it, and
-`PHARO_EVALS_PIFS_DAEMON` a daemon built from another. After any
-change of version, this set refuses to run until `npm run clean`, because it
-keeps its image.
-
 ## Where it works
 
 Everything a run needs is in the work directory: `$PHARO_EVALS_WORK`, or
@@ -90,9 +81,7 @@ OpenCode read their settings there and never the user's, so a run reports
 nothing to a telemetry study the user joined.
 `npm run clean` deletes the projects and images in it.
 
-Every run starts from a new project and a new image. Only `pifs` keeps its
-image between runs, because a new image means a new mount: it removes the
-classes, packages, windows and repositories that the last run added.
+Every run starts from a new project and a new image.
 
 ## What a run may do
 
@@ -101,8 +90,7 @@ classes, packages, windows and repositories that the last run added.
 skills and the Pharo tools, and no other. It denies `rm`, `sudo`, `git push`,
 and the file tools outside the project. These rules prevent mistakes, and are
 no sandbox: a shell command can still read and change files elsewhere, reach
-the network and see every process. The `pifs` set allows `rm` in the
-mount's `tonel/`, where deleting a file deletes a class.
+the network and see every process.
 
 Every variant but `mcp-codemode` turns OpenCode's code mode off; see
 `hostConfig` in `src/variants.js`. The commands `pharo-agent`, `plexus` and
@@ -113,8 +101,7 @@ machine.
 
 - `src/suite.js` runs a suite, and `src/record.js` says what it may resume;
   `src/verify.js` checks the tasks.
-- `src/project.js` makes the project and the image of a run;
-  `src/projection.js` does it for `pifs`.
+- `src/project.js` makes the project and the image of a run.
 - `src/sets.js` and `src/variants.js` define the sets and the variants.
 - `src/grade.js` decides a run's result.
 - `src/trace.js` reads OpenCode's events; `src/inventory.js` reads the tools

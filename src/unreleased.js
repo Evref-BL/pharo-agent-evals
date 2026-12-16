@@ -8,8 +8,7 @@
 // plugin, plexus and mcp are packed under a version naming their
 // commit and installed in place of the pinned ones; mcp is also loaded by the
 // images the harness creates from then on. --released puts the pins back.
-// A switch takes effect at the next run, whose image is made anew; PIFS's
-// keeps its image, so src/clean.js comes first there.
+// A switch takes effect at the next run, whose image is made anew.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";

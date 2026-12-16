@@ -14,12 +14,6 @@ export const sets = {
     also: ["mcp-codemode", "plexus", "plugin"],
     counts: "image",
   },
-  pifs: {
-    id: "pifs",
-    title: "PIFS",
-    variant: "pifs",
-    counts: "pifs",
-  },
   plexus: {
     id: "plexus",
     title: "PLexus",

@@ -1,10 +1,8 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { repoRoot } from "../src/exec.js";
-import { projectionPermissions } from "../src/projection.js";
 import { hostConfig, variants } from "../src/variants.js";
 
 const { permissions } = JSON.parse(fs.readFileSync(path.join(repoRoot, "config", "opencode.json"), "utf8"));
@@ -31,16 +29,4 @@ test("only the code-mode variant gets code mode's tools back", () => {
     const all = [...permissions, ...(hostConfig(variant).permissions ?? [])];
     assert.equal(effect(all, "execute"), variant.id === "mcp-codemode" ? "allow" : "deny", variant.id);
   }
-});
-
-test("on a projection, rm deletes files of the mount's tonel and nothing else", () => {
-  const project = fs.mkdtempSync(path.join(os.tmpdir(), "evals-"));
-  const mount = path.join(project, "pharo-image-fs");
-  const all = [...permissions, ...projectionPermissions(mount, "/checkouts")];
-  for (const command of ["rm pharo-image-fs/tonel/A/B.class.st", `rm -f ${mount}/tonel/A/B.class.st`]) assert.equal(effect(all, "shell", command), "allow", command);
-  for (const command of ["rm keep.txt", "rm pharo-image-fs/tonel/../../keep.txt", "rm -rf pharo-image-fs/tonel/A", "rm pharo-image-fs/guide.md", "rm pharo-image-fs/tonel/A.st /elsewhere/b", `rm -f ${mount}/tonel/A.st keep.txt`]) {
-    assert.equal(effect(all, "shell", command), "deny", command);
-  }
-  assert.equal(effect(all, "external_directory", "/checkouts/notes/src"), "allow");
-  fs.rmdirSync(project);
 });

@@ -108,7 +108,7 @@ for (const task of tasks) {
     for (const check of after.checks ?? []) if (!check.ok) console.log(`  failed check: ${check.name} ${check.detail ?? ""}`);
   }
 }
-if (last && !variant.projection) await deleteImages(last.images);
+if (last) await deleteImages(last.images);
 
 // The tools no task of the set means to bring out, when all its tasks were held.
 if (inventory && !options.tasks) {

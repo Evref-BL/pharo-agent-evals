@@ -169,17 +169,6 @@ test("a forwarded tool_call counts for the forwarding entry once, with the argum
   assert.deepEqual(forwarded.used, []);
 });
 
-test("work on a mount counts for the area it touched, each operation an option", () => {
-  const area = (name, ops) => ({ name, group: "mount", source: "pifs", inputSchema: { type: "object", properties: Object.fromEntries(ops.map((op) => [op, { type: "boolean" }])) } });
-  const inventory = { tools: [area("tonel", ["list", "read", "write", "rename"]), area("errors", ["list", "read"])] };
-  const coverage = coverageOf(inventory, [[
-    { surface: "pifs", name: "shell", ok: true, args: { mount: [{ op: "rename", path: "tonel/P/A.class.st" }, { op: "read", path: "errors/latest.txt" }] } },
-    { surface: "pifs", name: "shell", ok: true, args: { mount: [{ op: "list", path: "" }, { op: "read", path: "secrets/x" }] } },
-  ]], { counts: "pifs" });
-  assert.deepEqual(coverage.tools.map((tool) => [tool.name, tool.used]), [["tonel", ["rename"]], ["errors", ["read"]]]);
-  assert.deepEqual(coverage.unknownTools, ["secrets"]);
-});
-
 test("a task that means to bring out a tool or an option the component lost is told so", () => {
   const inventory = { tools: [
     { name: "class_get", source: "image", inputSchema: { properties: { name: { type: "string" }, offset: { type: "integer" } }, required: ["name"] } },

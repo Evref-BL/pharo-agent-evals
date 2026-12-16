@@ -97,7 +97,7 @@ function coverageSection(variants, coverage, set) {
   }).join("");
   return `<section>
   <h2>Coverage</h2>
-  <p>${set ? `Every tool of ${esc(set.title)}` : "Every tool within reach of the agent"}, read from what the variant runs (the image, the server the host talks to, the mount), against what the runs used. A server that forwards the image's tools has one entry for them all, <code>forwarded</code>, whose options are the arguments it adds; an area of the mount takes the operations as its options. A tool counts when a call to it succeeded, directly or through <code>tool_call</code>. An option is a property its schema offers that is not required, a value of an enumeration other than its default, or the list form of a property that takes one value or several; it counts when a call that succeeded chose it. <span class="chip used">used</span> <span class="chip tried">only in failed calls</span> <span class="chip unused">never chosen</span> <span class="chip invented">not in the schema</span></p>
+  <p>${set ? `Every tool of ${esc(set.title)}` : "Every tool within reach of the agent"}, read from what the variant runs (the image, the server the host talks to), against what the runs used. A server that forwards the image's tools has one entry for them all, <code>forwarded</code>, whose options are the arguments it adds. A tool counts when a call to it succeeded, directly or through <code>tool_call</code>. An option is a property its schema offers that is not required, a value of an enumeration other than its default, or the list form of a property that takes one value or several; it counts when a call that succeeded chose it. <span class="chip used">used</span> <span class="chip tried">only in failed calls</span> <span class="chip unused">never chosen</span> <span class="chip invented">not in the schema</span></p>
   <div class="scroll"><table class="coverage">
     <thead><tr><th>Tool</th>${shown.map((v) => `<th class="num">${esc(v.label)}<br>calls ok</th><th class="num">options</th>`).join("")}<th>Options${shown.length > 1 ? ` <span class="muted">(${esc(shown[0].label)})</span>` : ""}</th></tr></thead>
     <tbody>${rows}</tbody>
@@ -386,7 +386,7 @@ ${coverageSection(variants, coverage, set)}
 
 <section>
   <h2>Tools used</h2>
-  <p>Every call, by the surface it went through: <code>cli</code> is <code>plexus image</code> in the shell, <code>pifs</code> is file work on the mounted source, <code>host</code> is OpenCode's own tools on anything else.</p>
+  <p>Every call, by the surface it went through: <code>cli</code> is <code>plexus image</code> in the shell, <code>mcp</code> is a Pharo tool, <code>host</code> is OpenCode's own tools.</p>
   <div class="scroll"><table>
     <thead><tr><th>Surface</th><th>Tool</th>${variants.map((x, j) => `<th class="num"><span class="head-key"><i class="key s${j + 1}"></i>calls</span></th><th class="num">failed</th><th class="num">median time</th><th class="num">avg answer</th>`).join("")}</tr></thead>
     <tbody>${tools.map((row) => `<tr><td>${esc(row.surface)}</td><td><code>${esc(row.name)}</code></td>${variants.map((x) => {
@@ -413,7 +413,6 @@ ${coverageSection(variants, coverage, set)}
           <div class="setup"><span>peak context <b>${compact(run.trace.tokens.peakContext)}</b></span><span>output <b>${compact(run.trace.tokens.output)}</b></span>
             <span>in tools <b>${seconds(run.trace.toolMs / 1000)}</b></span><span>guide read <b>${run.trace.guideRead ? "yes" : "no"}</b></span>${run.trace.skillsRead?.length ? `<span>skills <b>${esc(run.trace.skillsRead.join(", "))}</b></span>` : ""}
             <span>ran tests <b>${run.trace.agentRanTests ? "yes" : "no"}</b></span><span>files left <b>${run.projectChanges?.length ?? 0}</b></span>
-            ${run.reset?.removedLeftovers === undefined ? "" : `<span>leftovers removed before <b>${run.reset.removedLeftovers}</b></span>`}
             ${run.disruption ? `<span>disrupted <b>${run.disruption.fired ? `after ${esc(run.disruption.after)}, at ${seconds(run.disruption.atMs / 1000)}` : "never"}</b>${run.disruption.error ? ` <em>${esc(run.disruption.error)}</em>` : ""}</span>` : ""}
             ${run.coverage ? `<span>tools used <b>${run.coverage.toolsUsed}</b> of ${run.coverage.toolCount}</span><span>options used <b>${run.coverage.optionsUsed}</b> of ${run.coverage.optionCount}</span>` : ""}</div>
           ${run.coverage ? `<p>${Object.entries(run.coverage.tools).map(([name, tool]) => `<span class="chip">${esc(name)}${tool.used.length ? ` <b>${esc(tool.used.join(" "))}</b>` : ""}${tool.ok < tool.calls ? ` <em>${tool.calls - tool.ok} failed</em>` : ""}</span>`).join(" ")}</p>` : ""}

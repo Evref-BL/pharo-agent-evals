@@ -17,7 +17,6 @@ import { deleteImages } from "./images.js";
 import { inventoryFor } from "./inventory.js";
 import { serveModel } from "./model.js";
 import { prepareProject, setUpTask, taskContext } from "./project.js";
-import { pifsVersions } from "./projection.js";
 import { notMeasured, resumed } from "./record.js";
 import { writeReport } from "./report.js";
 import { sets, setVariants } from "./sets.js";
@@ -67,7 +66,7 @@ function hostEnvironment(model) {
   });
 }
 
-function versions(model, chosen) {
+function versions(model) {
   const first = (command, args) => run(command, args).stdout.trim().split("\n")[0];
   const version = (name) => installedManifest(name).version;
   return {
@@ -82,7 +81,6 @@ function versions(model, chosen) {
     modelDetails: model.details,
     modelParameters: model.parameters,
     machine: `${os.cpus()[0]?.model ?? os.arch()}, ${Math.round(os.totalmem() / 2 ** 30)} GB`,
-    ...(chosen.some((variant) => variant.projection) && pifsVersions()),
     // Built from a commit no release has: which commit, and from where.
     ...(Object.keys(unreleased).length && {
       unreleased: Object.fromEntries(Object.entries(unreleased).map(([id, each]) => [id, `${each.commit.slice(0, 7)} (${each.ref})`])),
@@ -201,7 +199,7 @@ async function main() {
   const tasksBefore = digest("tasks");
   const record = {
     id: suiteId, set: set.id, title: options.title, started: new Date().toISOString(), repeats, timeoutSeconds: timeoutMs / 1000,
-    template: options.template, versions: versions(modelDetails, chosen), tasksDigest: tasksBefore, configDigest: digest("config", "src/variants.js"),
+    template: options.template, versions: versions(modelDetails), tasksDigest: tasksBefore, configDigest: digest("config", "src/variants.js"),
     variants: chosen, tasks: tasks.map(({ id, slug, set: taskSet, title, draws }) => ({ id, slug, set: taskSet, title, draws })),
   };
   const suite = fs.existsSync(suiteFile) ? resumed(JSON.parse(fs.readFileSync(suiteFile, "utf8")), JSON.parse(JSON.stringify(record))) : record;
@@ -225,27 +223,29 @@ async function main() {
         if (fs.existsSync(path.join(outDir, "result.json"))) continue;
         fs.mkdirSync(outDir, { recursive: true });
         const project = await prepare(variant);
-        const reset = await setUpTask(project, task);
+        await setUpTask(project, task);
         const agent = await runAgent({ project, variant, task, model, env, outDir });
         // An agent that escaped its project could read or write the tasks themselves.
         if (digest("tasks") !== tasksBefore) throw new Error(`the run in ${outDir} changed the harness's tasks`);
         const trace = summarize(parseEvents(fs.readFileSync(path.join(outDir, "events.jsonl"), "utf8")));
         const nothing = notMeasured(agent, trace);
-        if (nothing && !variant.projection) await deleteImages(project.images);
-        if (nothing) throw new Error(`the run in ${outDir} says nothing of the agent: ${nothing}. The suite stops; started again, it goes on from this run`);
+        if (nothing) {
+          await deleteImages(project.images);
+          throw new Error(`the run in ${outDir} says nothing of the agent: ${nothing}. The suite stops; started again, it goes on from this run`);
+        }
         let outcome;
         try {
           outcome = await grade(project, task);
         } catch (error) {
           outcome = { solved: false, error: String(error.message ?? error).slice(0, 2000) };
         }
-        // Graded first, since a check may need to look into an image. A projection's outlives the run.
-        if (!variant.projection) await deleteImages(project.images);
+        // Graded first, since a check may need to look into an image.
+        await deleteImages(project.images);
         const projectChanges = must("git", ["status", "--porcelain"], { cwd: project.agentDir }).trim().split("\n").filter(Boolean);
         const coverage = runCoverage(inventories[variant.id], trace.calls, { counts: set.counts });
         const result = {
           suite: suiteId, variant: variant.id, task: task.id, slug: task.slug, repeat,
-          finished: new Date().toISOString(), ...agent, reset, outcome, projectChanges, trace, coverage,
+          finished: new Date().toISOString(), ...agent, outcome, projectChanges, trace, coverage,
         };
         fs.writeFileSync(path.join(outDir, "result.json"), `${JSON.stringify(result, null, 2)}\n`);
         console.log(`${variant.id} ${task.slug} #${repeat}: ${outcome.solved ? "solved" : "failed"}`

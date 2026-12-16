@@ -57,7 +57,8 @@ export async function createImage(images, name, template) {
  * error. The call waits longer than the `timeoutSeconds` it gives.
  */
 export async function callImage(images, tool, args = {}, { image = imageId } = {}) {
-  const result = await callTool(await images.endpoint(image), tool, args);
+  const result = await callTool(await images.endpoint(image), tool, args)
+    .catch((error) => { throw new Error(`${tool} in image ${image}: ${error.message}`, { cause: error }); });
   const text = resultText(result);
   if (result.isError) throw new Error(`${tool} failed: ${text}`);
   return text;
