@@ -52,13 +52,17 @@ export async function createImage(images, name, template) {
   return images.create(name, unreleased.mcp ? { from: await unreleasedMcpImage(template) } : { template });
 }
 
+/** A call the image gave no answer to. */
+export class Unanswered extends Error {}
+
 /**
  * Call one tool of a running image and answer its text, failing on a tool
- * error. The call waits longer than the `timeoutSeconds` it gives.
+ * error. The call waits longer than the `timeoutSeconds` it gives, or for
+ * `waitMs` at most.
  */
-export async function callImage(images, tool, args = {}, { image = imageId } = {}) {
-  const result = await callTool(await images.endpoint(image), tool, args)
-    .catch((error) => { throw new Error(`${tool} in image ${image}: ${error.message}`, { cause: error }); });
+export async function callImage(images, tool, args = {}, { image = imageId, waitMs } = {}) {
+  const result = await callTool(await images.endpoint(image), tool, args, waitMs && { signal: AbortSignal.timeout(waitMs) })
+    .catch((error) => { throw new Unanswered(`${tool} in image ${image}: ${error.message}`, { cause: error }); });
   const text = resultText(result);
   if (result.isError) throw new Error(`${tool} failed: ${text}`);
   return text;

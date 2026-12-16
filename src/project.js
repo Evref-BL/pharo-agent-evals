@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { binDirectory, must, runEnvironment, st } from "./exec.js";
-import { callImage, createImage, deleteImages, imageId, imageNamed, imagesIn } from "./images.js";
+import { callImage, createImage, deleteImages, imageId, imageNamed, imagesIn, Unanswered } from "./images.js";
 import { opencodeConfig } from "./variants.js";
 
 export async function installPackage(images, { name, directory }) {
@@ -92,7 +92,7 @@ export async function prepareProject({ work, variant, template }) {
 async function serveStandalone({ images, standaloneMcp: { port } }) {
   // Fails when something else listens there, and answers the server already
   // there in an image that was saved running it.
-  await callImage(images, "evaluate", { code: `MCP startOnPort: ${port}. 'started'` });
+  await callImage(images, "evaluate", { code: `MCP startOnPort: ${port}. 'started'` }, { waitMs: 10_000 });
 }
 
 /** Set one task up: its packages, the files it puts in the project, and its setup code. */
@@ -113,12 +113,24 @@ export async function setUpTask(project, task) {
  * Stop the image without saving it and start it again, as a person who
  * quit without saving would: what setup changed since the image was last
  * saved is gone, and the history Epicea wrote of it stays in the image's
- * history directory.
+ * history directory. Answers what `then` does with the image started.
+ *
+ * An image saved by code run in a call, with a second server in it, starts
+ * all its servers once more as that call resumes. A call that comes at that
+ * moment is lost, sometimes with every call after it, so the start and what
+ * follows are done again, from the same file.
  */
-export async function restartUnsaved(project) {
-  await project.images.stop(imageId);
-  await project.images.start(imageId);
-  if (project.standaloneMcp) await serveStandalone(project);
+export async function restartUnsaved(project, then = () => {}) {
+  for (let attempt = 1; ; attempt += 1) {
+    await project.images.stop(imageId);
+    await project.images.start(imageId);
+    try {
+      if (project.standaloneMcp) await serveStandalone(project);
+      return await then();
+    } catch (error) {
+      if (attempt === 3 || !(error instanceof Unanswered)) throw error;
+    }
+  }
 }
 
 /**
