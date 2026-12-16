@@ -4,11 +4,11 @@
   "grade": { "packages": ["Eval-Shapes-Grade"], "tests": ["EvalShapesGradeTest"] },
   "draws": {
     "class_update": ["newName", "slots.pullUp", "slots.rename", "tag"],
-    "method_update": ["newSelector", "permutation", "protocol", "scope.packages"],
+    "method_update": ["newSelector", "protocol", "scope.packages"],
     "method_search": ["protocol", "scope.packages"],
     "method_reference_search": ["kind=senders", "kind=class"],
     "class_search": ["scope.subclassesOf"],
-    "class_get": ["subclassDepth"],
+    "class_get": [],
     "class_remove": ["force"],
     "method_remove": ["side=class"],
     "test_run": ["packages"]

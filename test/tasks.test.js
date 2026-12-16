@@ -10,7 +10,11 @@ test("every task says what it is meant to draw out, and its prompt names none of
   assert.ok(tasks.length > 0);
   for (const task of tasks) {
     assert.ok(Object.keys(task.draws ?? {}).length, `${task.slug} draws nothing`);
-    for (const tool of Object.keys(task.draws)) assert.ok(!task.prompt.includes(tool), `${task.slug}'s prompt names ${tool}`);
+    for (const tool of Object.keys(task.draws)) {
+      // A tool named by one word, like save, is named only when written as code.
+      const name = tool.includes("_") ? tool : `\`${tool}\``;
+      assert.ok(!task.prompt.includes(name), `${task.slug}'s prompt names ${tool}`);
+    }
   }
 });
 
@@ -28,4 +32,9 @@ test("a task's packages are found where it says", () => {
       assert.ok(fs.existsSync(path.join(directory, name, "package.st")), `${task.slug}: ${name}`);
     }
   }
+});
+
+test("a task graded after a restart is loaded as one", async () => {
+  const restarts = tasks.filter((task) => task.grade.restart).map((task) => task.slug);
+  assert.ok(restarts.includes("history-lost-changes"), restarts.join(", "));
 });

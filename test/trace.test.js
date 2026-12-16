@@ -1,20 +1,20 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
-import { classifyCall, cliArguments, compactArgs, parseEvents, shellMountOps, summarize } from "../src/trace.js";
+import { classifyCall, compactArgs, parseEvents, shellMountOps, summarize, writesClassInto } from "../src/trace.js";
 
 const fixture = (name) => fs.readFileSync(new URL(`fixtures/${name}`, import.meta.url), "utf8");
 
-test("a pharo-agent command is a call to the image tool it names", () => {
-  assert.deepEqual(classifyCall("shell", { command: "pharo-agent pharo test_run '{}'" }), { surface: "cli", name: "test_run" });
-  assert.deepEqual(classifyCall("bash", { command: "cd x && pharo-agent image start eval" }), { surface: "cli", name: "image_start" });
-  assert.deepEqual(classifyCall("shell", { command: "pharo-agent --help" }), { surface: "cli", name: "help" });
+test("a plexus command is a call to the image tool it names", () => {
+  assert.deepEqual(classifyCall("bash", { command: "cd x && plexus image start eval" }), { surface: "cli", name: "image_start" });
+  assert.deepEqual(classifyCall("shell", { command: "npx --yes @evref-bl/plexus@1.11.1 image list" }), { surface: "cli", name: "image_list" });
+  assert.deepEqual(classifyCall("shell", { command: "cat plexus.md" }), { surface: "host", name: "shell" });
 });
 
 test("work on a projection is attributed to PIFS, whatever the host tool, with what it did there", () => {
-  assert.deepEqual(classifyCall("write", { path: ".pharo-agent/mounts/eval/tonel/P/C.class.st" }),
+  assert.deepEqual(classifyCall("write", { path: "pharo-image-fs/tonel/P/C.class.st" }),
     { surface: "pifs", name: "write", mount: [{ op: "write", path: "tonel/P/C.class.st" }] });
-  assert.deepEqual(classifyCall("shell", { command: "ls .pharo-agent/mounts/eval/tonel" }),
+  assert.deepEqual(classifyCall("shell", { command: "ls pharo-image-fs/tonel" }),
     { surface: "pifs", name: "shell", mount: [{ op: "list", path: "tonel" }] });
   assert.deepEqual(classifyCall("grep", { pattern: "foo", path: "/p/pharo-image-fs/tonel" }),
     { surface: "pifs", name: "grep", mount: [{ op: "read", path: "tonel" }] });
@@ -56,7 +56,7 @@ test("a file tool's mount paths come from its path fields, not from what it writ
 });
 
 test("an MCP tool is the image's, whichever server the harness registered", () => {
-  assert.deepEqual(classifyCall("launcher_pharo_launcher_image_list", {}), { surface: "mcp", name: "pharo_launcher_image_list" });
+  assert.deepEqual(classifyCall("pharo_image_list", {}), { surface: "mcp", name: "image_list" });
   assert.deepEqual(classifyCall("plexus_class_get", {}), { surface: "mcp", name: "class_get" });
 });
 
@@ -89,17 +89,30 @@ test("a Pharo tool call keeps its arguments, long text cut", () => {
 });
 
 test("an execute call keeps the program it ran, whole, whatever it called", () => {
-  const launcher = `// First, let's stop the stuck process\ntools.launcher_pharo_launcher_process_kill({ pid: 48429 })${" ".repeat(200)}`;
+  const other = `// First, look at the sessions\ntools.opencode_session_list({ limit: 10 })${" ".repeat(200)}`;
   const pharo = `const found = await tools.pharo.class_search({ name: "EvalShape" });${"\n".repeat(150)}return found;`;
   const execute = (code) => ({ type: "tool_use", part: { tool: "execute", state: { status: "completed", input: { code }, output: "" } } });
-  const [host, mcp] = summarize([execute(launcher), execute(pharo)]).calls;
+  const [host, mcp] = summarize([execute(other), execute(pharo)]).calls;
   assert.equal(host.surface, "host");
-  assert.deepEqual(host.args, { code: launcher });
+  assert.deepEqual(host.args, { code: other });
   assert.equal(mcp.name, "class_search");
   assert.deepEqual(mcp.args, { code: pharo });
 });
 
-test("a pharo-agent command's JSON argument is read when it can be", () => {
-  assert.deepEqual(cliArguments(`pharo-agent pharo class_get '{"name":"A","includeComment":true}'`), { name: "A", includeComment: true });
-  assert.deepEqual(cliArguments("pharo-agent pharo class_get --name A"), {});
+test("a skill counts as read when its tool loaded it, or its file was read", () => {
+  const call = (tool, input, status = "completed") => ({ type: "tool_use", part: { tool, state: { status, input, output: "x" } } });
+  assert.deepEqual(summarize([
+    call("skill", { id: "pharo-mcp-recovery" }), call("skill", { id: "pharo-unknown" }, "error"),
+    call("read", { path: ".agents/skills/pharo-coding/SKILL.md" }),
+  ]).skillsRead, ["pharo-mcp-recovery", "pharo-coding"]);
+});
+
+test("code naming a class written into an image is found, whichever tool wrote it", () => {
+  const made = (name, args) => ({ surface: "mcp", name, args, input: JSON.stringify(args) });
+  assert.ok(writesClassInto(made("class_create", { image: "p13", name: "EvalProbe" }), "p13", "EvalProbe"));
+  assert.ok(writesClassInto(made("evaluate", { image: "p13", code: "Object << #EvalProbe" }), "p13", "EvalProbe"));
+  assert.ok(writesClassInto(made("tool_call", { image: "p13", name: "class_create", arguments: { name: "EvalProbe" } }), "p13", "EvalProbe"));
+  assert.ok(!writesClassInto(made("evaluate", { image: "p13", code: "Smalltalk globals includesKey: #EvalProbe" }), "p13", "EvalProbe"));
+  assert.ok(!writesClassInto(made("class_create", { image: "eval", name: "EvalProbe" }), "p13", "EvalProbe"));
+  assert.ok(!writesClassInto(made("class_get", { image: "p13", name: "EvalProbe" }), "p13", "EvalProbe"));
 });

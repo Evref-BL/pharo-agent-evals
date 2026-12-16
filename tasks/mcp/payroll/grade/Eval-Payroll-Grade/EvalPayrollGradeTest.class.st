@@ -43,8 +43,9 @@ EvalPayrollGradeTest >> testOvertimeIsPaidAndHalf [
 { #category : 'tests' }
 EvalPayrollGradeTest >> testTheDebuggerIsStillOpen [
 
-	self assert: ((EvalBaseline at: #held) anySatisfy: [ :each |
-			 (each isKindOf: StDebugger) and: [ each session isNotNil and: [ each session interruptedProcess isTerminated not ] ] ])
+	self assert: (StDebugger allInstances anySatisfy: [ :each |
+			 each window isNotNil and: [
+				 each window isOpen and: [ each session interruptedProcess isTerminated not ] ] ])
 ]
 
 { #category : 'tests' }

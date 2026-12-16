@@ -7,11 +7,15 @@ may do on this machine.
 
 ```sh
 npm test
-npm run verify -- --set <set>   # needs Pharo; each grader against its task's start and solution
+npm run verify -- --set <set>   # makes Pharo images; each grader against right and wrong answers
 ```
 
-A suite needs Ollama, OpenCode and Pharo and runs for hours: start one only
-when asked.
+The `pifs` set mounts a file system. CI runs it; on macOS, run it only when
+asked.
+
+A suite needs Ollama and runs for hours: start one only when asked. Look at
+its first run before leaving it: a run that says nothing of the agent stops
+the suite.
 
 ## Issues and pull requests
 

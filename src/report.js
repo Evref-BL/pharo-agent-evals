@@ -125,7 +125,9 @@ function variantSummary(variant, runs) {
     timedOut: own.filter((r) => r.timedOut).length,
     guideRead: own.filter((r) => r.trace.guideRead).length,
     ranTests: own.filter((r) => r.trace.agentRanTests).length,
-    claimedButFailed: own.filter((r) => !r.outcome.solved && r.trace.finishReason === "stop" && !r.timedOut).length,
+    skillsRead: own.filter((r) => r.trace.skillsRead?.length).length,
+    notGraded: own.filter((r) => r.outcome.error).length,
+    claimedButFailed: own.filter((r) => !r.outcome.solved && !r.outcome.error && r.trace.finishReason === "stop" && !r.timedOut).length,
     surfaces,
     medians: Object.fromEntries(metrics.map((m) => [m.key, median(own.map(m.get))])),
     ranges: Object.fromEntries(metrics.map((m) => {
@@ -220,14 +222,16 @@ export function renderReport({ suite, runs, inventories = {} }) {
 
   const summaryRows = [
     ["Tasks solved", (s) => `<strong>${s.solved}</strong> of ${s.runs.length} <span class="muted">${percent(s.solved, s.runs.length)}</span>`],
-    ["Checks passed", (s) => `${s.testsPassed} of ${s.testsExpected} <span class="muted">${percent(s.testsPassed, s.testsExpected)}</span>`],
+    ["Checks passed, in the runs graded", (s) => `${s.testsPassed} of ${s.testsExpected} <span class="muted">${percent(s.testsPassed, s.testsExpected)}</span>`],
     ["Tools used", (s) => (coverage[s.variant.id] ? `<strong>${coverage[s.variant.id].toolsUsed}</strong> of ${coverage[s.variant.id].toolCount}` : "–")],
     ["Options used", (s) => (coverage[s.variant.id] ? `<strong>${coverage[s.variant.id].optionsUsed}</strong> of ${coverage[s.variant.id].optionCount}` : "–")],
     ...metrics.map((m) => [`${m.label} <span class="muted">median, ${esc(m.unit)}</span>`,
       (s) => `${m.format(s.medians[m.key])} <span class="muted range">${s.ranges[m.key] ? `${m.format(s.ranges[m.key][0])}–${m.format(s.ranges[m.key][1])}` : ""}</span>`]),
     ["Read pharo.AGENTS.md", (s) => `${s.guideRead} of ${s.runs.length}`],
+    ["Loaded a skill", (s) => `${s.skillsRead} of ${s.runs.length}`],
     ["Ran the tests itself", (s) => `${s.ranTests} of ${s.runs.length}`],
     ["Stopped without solving", (s) => `${s.claimedButFailed} of ${s.runs.length}`],
+    ["Left an image the grader could not question", (s) => `${s.notGraded} of ${s.runs.length}`],
     ["Timed out", (s) => `${s.timedOut} of ${s.runs.length}`],
     ["Calls by surface", (s) => Object.entries(s.surfaces).sort((a, b) => b[1].calls - a[1].calls)
       .map(([surface, b]) => `<span class="chip">${esc(surface)} ${b.calls}${b.failed ? ` <em>${b.failed} failed</em>` : ""}</span>`).join(" ") || "–"],
@@ -347,8 +351,8 @@ details .body { padding: 10px 4px 18px; display: grid; gap: 10px; }
   <h1>${esc(suite.title ?? variants.map((x) => x.label).join(" vs "))}</h1>
   <p>${plural(tasks.length, "task")}, ${plural(suite.repeats, "run")} of each per variant. A run is solved when every hidden check passes once the agent has stopped: grading tests installed only then, and checks on the files it was asked to write. What the agent says does not count.</p>
   <div class="setup">
-    <span>model <b>${esc(v.model)}</b> ${esc(v.modelDetails?.parameter_size ?? "")} ${esc(v.modelDetails?.quantization_level ?? "")}</span>
-    <span>pharo-agent <b>${esc(v.pharoAgent)}</b></span>${Object.entries(v.unreleased ?? {}).map(([id, at]) => `<span>unreleased ${esc(id)} <b>${esc(at)}</b></span>`).join("")}<span>OpenCode <b>${esc(versionOf(v.opencode))}</b></span>
+    <span>model <b>${esc(v.model)}</b> ${esc(v.modelDetails?.parameter_size ?? "")} ${esc(v.modelDetails?.quantization_level ?? "")}${v.modelDigest ? ` <code>${esc(v.modelDigest.slice(0, 12))}</code>` : ""}</span>
+    ${v.modelContext ? `<span>context <b>${esc(v.modelContext)}</b></span>` : ""}<span>pharo-agent <b>${esc(v.pharoAgent)}</b></span>${v.plexus ? `<span>PLexus <b>${esc(v.plexus)}</b></span>` : ""}${v.pharoMcp ? `<span>MCP <b>${esc(v.pharoMcp)}</b></span>` : ""}${Object.entries(v.unreleased ?? {}).map(([id, at]) => `<span>unreleased ${esc(id)} <b>${esc(at)}</b></span>`).join("")}<span>OpenCode <b>${esc(versionOf(v.opencode))}</b></span>
     <span>Ollama <b>${esc(versionOf(v.ollama))}</b></span><span>${esc(suite.template)}</span><span>${esc(v.machine)}</span>
     <span>timeout <b>${seconds(suite.timeoutSeconds)}</b></span><span>started <b>${esc(suite.started.slice(0, 16).replace("T", " "))}</b> UTC</span>
   </div>
@@ -382,7 +386,7 @@ ${coverageSection(variants, coverage, set)}
 
 <section>
   <h2>Tools used</h2>
-  <p>Every call, by the surface it went through: <code>cli</code> is <code>pharo-agent</code> in the shell, <code>pifs</code> is file work on the mounted source, <code>host</code> is OpenCode's own tools on anything else.</p>
+  <p>Every call, by the surface it went through: <code>cli</code> is <code>plexus image</code> in the shell, <code>pifs</code> is file work on the mounted source, <code>host</code> is OpenCode's own tools on anything else.</p>
   <div class="scroll"><table>
     <thead><tr><th>Surface</th><th>Tool</th>${variants.map((x, j) => `<th class="num"><span class="head-key"><i class="key s${j + 1}"></i>calls</span></th><th class="num">failed</th><th class="num">median time</th><th class="num">avg answer</th>`).join("")}</tr></thead>
     <tbody>${tools.map((row) => `<tr><td>${esc(row.surface)}</td><td><code>${esc(row.name)}</code></td>${variants.map((x) => {
@@ -407,9 +411,9 @@ ${coverageSection(variants, coverage, set)}
         <span class="wide">${run.trace.steps}</span><span>${run.trace.callCount}${run.trace.failedCalls ? ` <span class="muted">(${run.trace.failedCalls} failed)</span>` : ""}</span></summary>
         <div class="body">
           <div class="setup"><span>peak context <b>${compact(run.trace.tokens.peakContext)}</b></span><span>output <b>${compact(run.trace.tokens.output)}</b></span>
-            <span>in tools <b>${seconds(run.trace.toolMs / 1000)}</b></span><span>guide read <b>${run.trace.guideRead ? "yes" : "no"}</b></span>
+            <span>in tools <b>${seconds(run.trace.toolMs / 1000)}</b></span><span>guide read <b>${run.trace.guideRead ? "yes" : "no"}</b></span>${run.trace.skillsRead?.length ? `<span>skills <b>${esc(run.trace.skillsRead.join(", "))}</b></span>` : ""}
             <span>ran tests <b>${run.trace.agentRanTests ? "yes" : "no"}</b></span><span>files left <b>${run.projectChanges?.length ?? 0}</b></span>
-            <span>leftovers removed before <b>${run.reset?.removedLeftovers ?? 0}</b></span>
+            ${run.reset?.removedLeftovers === undefined ? "" : `<span>leftovers removed before <b>${run.reset.removedLeftovers}</b></span>`}
             ${run.disruption ? `<span>disrupted <b>${run.disruption.fired ? `after ${esc(run.disruption.after)}, at ${seconds(run.disruption.atMs / 1000)}` : "never"}</b>${run.disruption.error ? ` <em>${esc(run.disruption.error)}</em>` : ""}</span>` : ""}
             ${run.coverage ? `<span>tools used <b>${run.coverage.toolsUsed}</b> of ${run.coverage.toolCount}</span><span>options used <b>${run.coverage.optionsUsed}</b> of ${run.coverage.optionCount}</span>` : ""}</div>
           ${run.coverage ? `<p>${Object.entries(run.coverage.tools).map(([name, tool]) => `<span class="chip">${esc(name)}${tool.used.length ? ` <b>${esc(tool.used.join(" "))}</b>` : ""}${tool.ok < tool.calls ? ` <em>${tool.calls - tool.ok} failed</em>` : ""}</span>`).join(" ")}</p>` : ""}

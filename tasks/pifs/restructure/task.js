@@ -9,13 +9,13 @@ import { must, run } from "../../../src/exec.js";
 const packages = ["Eval-Library", "Eval-Library-Policies", "Eval-Library-Legacy", "Eval-Library-Tests"];
 const author = ["-c", "user.name=ada", "-c", "user.email=ada@localhost"];
 
-export function prepare({ checkouts, taskDir, call }) {
+export async function prepare({ checkouts, taskDir, call }) {
   const library = path.join(checkouts, "library");
   fs.cpSync(path.join(taskDir, "fixture"), library, { recursive: true });
   must("git", ["init", "-q", "-b", "main"], { cwd: library });
   must("git", ["add", "-A"], { cwd: library });
   must("git", [...author, "commit", "-q", "-m", "Keep books on shelves"], { cwd: library });
-  call("tool_call", { name: "repository_attach", arguments: { repository: "library", location: library, subdirectory: "src", packages } });
+  await call("tool_call", { name: "repository_attach", arguments: { repository: "library", location: library, subdirectory: "src", packages } });
 }
 
 // A read that takes in EvalShelf's file: the file itself, or a search of a

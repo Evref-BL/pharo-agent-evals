@@ -2,127 +2,123 @@
 
 Measures how a coding agent does Pharo work with the tools and guidance of
 [pharo-agent](https://github.com/Evref-BL/pharo-agent-plugin), on a local
-model, so a change to a tool, a description or the guidance can be compared
-with a number instead of an impression.
+model, so that a change to a tool, a description or the guidance can be
+compared with a number instead of an impression.
 
-The tasks come in one set per component: `mcp`, `pifs`, `plexus`
-and `plugin` (its MCP server). A set runs with
-its component alone, as its own users reach it, and counts coverage against
-that component's own tools: see `notes/an-eval-set-per-component.md` in the
-workspace. Each set is a handful of small jobs chosen so that, together, they
-bring out every tool of the component and as many of each tool's options as
-one job can ask for, and where it applies, something moving out of the
-agent's control while it works: an image closing, a colleague's change, an
-image someone else deletes.
+- **A task** is a small job in a Pharo image, with a hidden grader.
+- **A set** is the tasks of one component: `mcp`, `pifs` or `plexus`.
+  Together, its tasks are meant to bring out the component's tools and their
+  options. Where it applies, something also happens to the agent while it
+  works: an image closes, or a colleague changes a method.
+- **A variant** is what the agent gets: one component alone, or the plugin.
+  The plugin has no set of its own, since it adds skills and no tool. The
+  `mcp` and `plexus` sets both run under it, which shows what the skills
+  bring.
+- **A run** is one headless [OpenCode](https://opencode.ai/) session on one
+  task, with a model served by [Ollama](https://ollama.com/).
+- **A suite** runs the tasks of one set several times, under one or more
+  variants, and writes a report.
 
-A suite runs every task of one set, under the set's variant or others it
-accepts, several times. A run is an OpenCode session, headless, against a
-model served by Ollama. When the agent stops, the task's hidden grading tests
-are installed and run, and its checks look at what it was asked to leave
-behind; that is the result. The OpenCode event stream gives the rest: steps,
-tokens, time, and every tool call with the surface it went through and the
-options it chose. Coverage is counted against what the running image, the
-server the host talks to or the mount say they offer, read when a suite
-starts, never against a list kept here.
+When the agent stops, the hidden tests are installed and run, and the task's
+checks look at what the agent left behind. OpenCode's events give the rest:
+steps, tokens, time, and every tool call with its options. The report compares
+those calls with the tools that the image and the servers listed when the
+suite started.
 
 ## Requirements
 
-- What pharo-agent itself needs, at the version pinned here. Every `pharo-agent` the harness
-  or an agent starts runs with `PHARO_AGENT_PROJECTION=off`: the plugin
-  mounts nothing. The `pifs` set mounts its own projection, and runs only
-  with `PHARO_EVALS_PROJECTION=1`. It loads PIFS at the release the plugin
-  pins, or, to measure a change before it is released, from a checkout
-  (`PHARO_EVALS_PIFS_CHECKOUT`) with a daemon built from another
-  (`PHARO_EVALS_PIFS_DAEMON`); a suite records which.
-- [Ollama](https://ollama.com/) and [OpenCode](https://opencode.ai/):
-  `brew install ollama opencode`, then `brew services start ollama`.
-- A model with tool calling, and a context large enough for an agent:
+- Node.js 22.15 or later, Git, and what
+  [PLexus](https://github.com/Evref-BL/PLexus) needs to run Pharo.
+- Ollama, and a model that can call tools. The default one needs a Mac with
+  Apple silicon and 36 GB of free memory:
 
   ```sh
-  ollama pull qwen3-coder:30b
-  ollama create qwen3-coder-64k -f config/Modelfile
+  ollama pull inkling-2-mini:26b-a5b-nvfp4
   ```
+
+`npm install` brings the rest, at the versions pinned in `package.json`: the
+plugin, PLexus, MCP and OpenCode.
 
 ## Running
 
 ```sh
 npm install
-npm run verify -- --set plexus   # each grader fails the starting state and passes the reference solution
+npm run verify -- --set plexus
 npm run suite -- --set plexus --suite plexus-1 --repeats 1
 npm run report -- results/plexus-1
 ```
 
-`--set` picks the set (`mcp` by default); `--variants`, `--tasks`,
-`--repeats`, `--model` and `--timeout` narrow or widen a suite; the head of
-`src/suite.js` gives their defaults. A suite resumes: a
-run that has a result is not run again, so an interrupted suite continues
-where it stopped. Results and the report land in `results/<suite>/`.
+`verify` needs no model, and CI runs it for every set. It checks that each
+task's grader fails the starting state and passes the reference solution, and
+that the tools and options the task is meant to bring out still exist.
 
-To measure components before they are released, build them from their
-checkouts beside this repository:
+`suite` takes `--variants`, `--tasks`, `--repeats`, `--model`, `--context` and
+`--timeout`; the head of `src/suite.js` gives their defaults. `--model` takes
+any model that `ollama list` names. The suite makes a variant of it in Ollama
+with the context an agent needs, named `<model>-ctx65536`. Results and the
+report are in `results/<suite>/`.
+
+A suite stops when the model no longer answers, since such a run says nothing
+of the agent. The same command continues it, and refuses to when a version,
+the model, the tasks or a setting changed. To compare two suites, keep the model and
+the versions of Ollama and OpenCode the same. Each suite records them.
+
+### Components not released yet
+
+To measure a component before its release, build it from its checkout beside
+this repository:
 
 ```sh
 npm run unreleased -- plugin plexus mcp   # at origin/main, or --ref <commit>
-npm run clean                                      # images made before load another MCP
-npm run unreleased -- --released                   # back to the pins
+npm run unreleased -- --released          # back to the pinned versions
 ```
 
-The plugin and PLexus (its `packages/plexus`) are packed from the commit and
-installed in place of the pinned ones. PLexus also replaces the version the
-plugin pins, so every set runs the same build. MCP is loaded from the commit by the images the harness creates, while
-images an agent creates still load the release PLexus pins. A suite records
-the commits, and refuses an image whose MCP is not the one asked for.
+### PIFS
 
-The harness reads the plugin's image commands through `--json` where the
-plugin takes it, so it runs on the released components as on these builds.
+The `pifs` set mounts the image's code as files, and runs only with
+`PHARO_EVALS_PROJECTION=1`. To measure a change to PIFS before its release,
+`PHARO_EVALS_PIFS_CHECKOUT` names a checkout of it, and
+`PHARO_EVALS_PIFS_DAEMON` a daemon built from another. After any
+change of version, this set refuses to run until `npm run clean`, because it
+keeps its image.
 
-Projects, images and OpenCode's own state live in the work directory,
-`$PHARO_EVALS_WORK` or `pharo-agent-evals` under the system temporary
-directory: outside any workspace whose plugin configuration or agent guidance
-could leak into a run. PLexus has its home there too (`PLEXUS_HOME` is
-`plexus/` in the work directory), so the evals' images, VMs, templates and
-bases are their own: a base built for an unreleased MCP would otherwise
-delete the user's. Each project's images live in that store under the
-project's scope, its directory name. `XDG_CONFIG_HOME` is `config/` there as well, so
-PLexus and MCP read none of the user's settings, and a machine that joined a
-telemetry study does not report the evals' calls as an agent's work. OpenCode reads none of the user's configuration.
+## Where it works
 
-Before every run the variant's image is stopped and started again from its
-files as the project's first prepare found them (`src/pristine.js`), so
-nothing a run changed in the image, kept in memory or saved, reaches the
-next run. The copies sit in the image's own directory and are deleted with
-it. Variants with a projection skip this, since their mount would lose its
-VM: between their runs the image only loses the classes, packages, windows
-and repositories a run added.
+Everything a run needs is in the work directory: `$PHARO_EVALS_WORK`, or
+`pharo-agent-evals` in the system's temporary directory. PLexus, MCP and
+OpenCode read their settings there and never the user's, so a run reports
+nothing to a telemetry study the user joined.
+`npm run clean` deletes the projects and images in it.
+
+Every run starts from a new project and a new image. Only `pifs` keeps its
+image between runs, because a new image means a new mount: it removes the
+classes, packages, windows and repositories that the last run added.
 
 ## What a run may do
 
-OpenCode auto-approves the agent's actions. Every variant but
-`mcp-codemode` turns OpenCode's code mode off: its `execute` tool, the tools
-of OpenCode's own that it holds, and `question` are denied (see `hostConfig`
-in `src/variants.js`). `config/opencode.json` denies
-`rm`, `sudo`, `git push`, web fetches and directories outside the project;
-the `pifs` set allows `rm` inside the mount's `tonel/`, where deleting a file
-deletes a class, and the checkouts its `repositories/` link to. Only the
-plugin's variant finds `pharo-agent` or `plexus` on its
-PATH, at the versions pinned here; for every other variant they are stubs
-that answer "command not found", whatever this machine has linked globally. The agent
-still runs shell commands on this machine, where it sees every process.
+**An agent runs shell commands on this machine without asking.**
+`config/opencode.json` gives it OpenCode's file and shell tools, the plugin's
+skills and the Pharo tools, and no other. It denies `rm`, `sudo`, `git push`,
+and the file tools outside the project. These rules prevent mistakes, and are
+no sandbox: a shell command can still read and change files elsewhere, reach
+the network and see every process. The `pifs` set allows `rm` in the
+mount's `tonel/`, where deleting a file deletes a class.
 
-The `plexus` set's `image_display` call opens a Pharo window: PLexus starts a
-stopped image there (see the note).
+Every variant but `mcp-codemode` turns OpenCode's code mode off; see
+`hostConfig` in `src/variants.js`. The commands `pharo-agent`, `plexus` and
+`pharo-mcp` answer "command not found", even when they are installed on the
+machine.
 
 ## Layout
 
-- `src/suite.js` runs a suite; `src/project.js` sets up and resets a
-  variant's project and image; `src/grade.js` decides a run's result;
-  `src/verify.js` holds each grader against its task's reference solution.
-- `src/trace.js` reads an OpenCode event stream into numbers.
-- `src/inventory.js` reads what a variant puts within reach;
-  `src/coverage.js` sets a run's calls against it.
-- `src/report.js` renders a suite as one HTML page.
-- `src/sets.js` names each set's component and variant; `src/variants.js`
-  defines what each variant changes.
-- `tasks/<set>/` holds a set's tasks; `src/tasks.js` says what a task
-  directory holds. A task's `disruption` is something that happens to the
-  agent mid-run, after its first call of a kind.
+- `src/suite.js` runs a suite, and `src/record.js` says what it may resume;
+  `src/verify.js` checks the tasks.
+- `src/project.js` makes the project and the image of a run;
+  `src/projection.js` does it for `pifs`.
+- `src/sets.js` and `src/variants.js` define the sets and the variants.
+- `src/grade.js` decides a run's result.
+- `src/trace.js` reads OpenCode's events; `src/inventory.js` reads the tools
+  within reach, and `src/coverage.js` compares the two.
+- `src/report.js` writes the report as one HTML page.
+- `tasks/<set>/` holds the tasks; `src/tasks.js` says what a task's directory
+  holds.

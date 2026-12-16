@@ -1,0 +1,10 @@
+{
+  "title": "Find what makes a report slow, and fix it",
+  "packages": ["Eval-Report"],
+  "grade": { "packages": ["Eval-Report-Grade"], "tests": ["EvalReportGradeTest"] },
+  "draws": {
+    "profile_run": [],
+    "class_get": [],
+    "method_compile": []
+  }
+}

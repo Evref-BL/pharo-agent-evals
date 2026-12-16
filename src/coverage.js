@@ -192,3 +192,17 @@ export function runCoverage(inventory, calls, options) {
     unknownTools: coverage.unknownTools,
   };
 }
+
+/**
+ * What a task's `draws` names that the inventory does not have: tools of the
+ * source counted, and properties or options of theirs. A property may be
+ * required, as a forwarded call's image is while several images run.
+ */
+export function missingDraws(inventory, draws, { counts } = {}) {
+  return Object.entries(draws ?? {}).flatMap(([name, wanted]) => {
+    const tool = inventory.tools.find((each) => each.name === name && (!counts || each.source === counts));
+    if (!tool) return [name];
+    const options = new Set([...schemaOptions(tool.inputSchema ?? {}), ...Object.keys(tool.inputSchema?.properties ?? {})]);
+    return wanted.filter((option) => !options.has(option)).map((option) => `${name} ${option}`);
+  });
+}

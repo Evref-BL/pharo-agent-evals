@@ -1,66 +1,64 @@
-// The images a run leaves behind: the harness's own, and any an agent made.
-// An image is a directory in PLexus's store until something deletes it.
-import fs from "node:fs";
-import path from "node:path";
-import { must, run } from "./exec.js";
+// The images of a variant: made, started, stopped, deleted and called through
+// PLexus's library, in the evals' own PLexus home.
+import { Images, callTool, plexusHome } from "@evref-bl/plexus";
+import { unreleased } from "./exec.js";
+import { resultText } from "./mcpClient.js";
 
-/** The scope a project's images live under, as the plugin's init wrote it. */
-export function scopeOf(dir) {
-  const file = path.join(dir, ".pharo-agent", "config.json");
-  return JSON.parse(fs.readFileSync(file, "utf8")).scope;
+/** The image a task starts with. */
+export const imageId = "eval";
+
+/** The images of a scope, or of every scope when none is named. */
+export const imagesIn = (scope) => new Images({ ...(scope && { scope }), home: plexusHome() });
+
+/** An image as PLexus lists it now, or undefined when there is none. */
+export async function imageNamed(images, name) {
+  return (await images.list()).find((each) => each.name === name);
+}
+
+/** Stop an image and delete it, whatever it was doing. */
+export async function deleteImage(images, name) {
+  // A stop refuses an image whose create never finished, and a delete takes
+  // it; a delete refuses an image that still runs, and says so.
+  await images.stop(name).catch(() => {});
+  await images.delete(name);
+}
+
+/** Every image in scope, stopped and deleted. */
+export async function deleteImages(images) {
+  for (const { name } of await images.list()) await deleteImage(images, name);
 }
 
 /**
- * Whether the plugin's image commands take --json, as its usage says. After
- * 0.18.0 they print text, and with --json the JSON they printed before;
- * 0.18.0 prints that JSON with no flag, and refuses --json.
+ * The image to copy for an MCP no release has: its template with that MCP
+ * loaded, made once per commit and never started.
  */
-export const takesJson = (usage) => /^\s*pharo-agent image list \[--json\]/m.test(usage);
-
-let jsonFlag;
-
-/** An image command's answer as JSON, from whichever plugin is pinned. */
-export function imageCommand(dir, args, options = {}) {
-  jsonFlag ??= takesJson(must("pharo-agent", ["image", "list", "--help"])) ? ["--json"] : [];
-  return JSON.parse(must("pharo-agent", ["image", ...args, ...jsonFlag], { cwd: dir, ...options }));
-}
-
-/** A project's images as PLexus lists them now: name, running, pids, path... */
-export function listImages(dir) {
-  return imageCommand(dir, ["list"], { timeout: 120_000 }).images;
-}
-
-/** Start an image unless a VM already runs it: a start refuses a running image. */
-export function ensureRunning(dir, name) {
-  const image = listImages(dir).find((each) => each.name === name);
-  if (image?.running) return;
-  must("pharo-agent", ["image", "start", name], { cwd: dir, timeout: 15 * 60_000 });
-}
-
-/** The names of a project's images. */
-export function projectImages(dir) {
-  if (!fs.existsSync(path.join(dir, ".pharo-agent", "config.json"))) return [];
-  return listImages(dir).map((image) => image.name);
+async function unreleasedMcpImage(template) {
+  const { commit, script } = unreleased.mcp;
+  const images = imagesIn("unreleased");
+  const name = `mcp-${commit.slice(0, 7)}-${template.replace(/[^A-Za-z0-9.]+/g, "_")}`.slice(0, 64);
+  let image = await imageNamed(images, name);
+  if (image && image.state !== "stopped") {
+    await deleteImage(images, name);
+    image = undefined;
+  }
+  return (image ?? await images.create(name, { template, script })).path;
 }
 
 /**
- * Stop an image and delete it. Through the plugin, so its projection record
- * goes too; whoever started the VM, a stop kills it.
+ * Make an image with the MCP under test: the release PLexus pins, or the
+ * commit src/unreleased.js built.
  */
-export function deleteImage(dir, name) {
-  run("pharo-agent", ["image", "stop", name], { cwd: dir, timeout: 120_000 });
-  const deleted = run("pharo-agent", ["image", "delete", name], { cwd: dir, timeout: 120_000 });
-  if (deleted.status !== 0) throw new Error(`could not delete image ${name} of ${dir}:\n${deleted.stderr || deleted.stdout}`);
+export async function createImage(images, name, template) {
+  return images.create(name, unreleased.mcp ? { from: await unreleasedMcpImage(template) } : { template });
 }
 
-/** Every image of a project, stopped and deleted. */
-export function deleteProjectImages(dir) {
-  for (const name of projectImages(dir)) deleteImage(dir, name);
-}
-
-/** An image of no project, by its directory name in PLexus's store. */
-export function deleteOrphanImage(diskName) {
-  run("plexus", ["image", "stop", diskName], { timeout: 120_000 });
-  const deleted = run("plexus", ["image", "delete", diskName], { timeout: 120_000 });
-  if (deleted.status !== 0) throw new Error(`could not delete image ${diskName}:\n${deleted.stderr || deleted.stdout}`);
+/**
+ * Call one tool of a running image and answer its text, failing on a tool
+ * error. The call waits longer than the `timeoutSeconds` it gives.
+ */
+export async function callImage(images, tool, args = {}, { image = imageId } = {}) {
+  const result = await callTool(await images.endpoint(image), tool, args);
+  const text = resultText(result);
+  if (result.isError) throw new Error(`${tool} failed: ${text}`);
+  return text;
 }

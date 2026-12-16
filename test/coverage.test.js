@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { coverageOf, runCoverage, schemaOptions, toolCalls, usedOptions } from "../src/coverage.js";
+import { coverageOf, missingDraws, runCoverage, schemaOptions, toolCalls, usedOptions } from "../src/coverage.js";
 import { mergeInventory } from "../src/inventory.js";
 
 // Shaped like the image's contracts: a scope object, an enumeration with a
@@ -146,14 +146,14 @@ const pluginInventory = () => ({
 test("a forwarding server adds its own tools, and one entry for the image tools it forwards", () => {
   const { tools } = pluginInventory();
   assert.deepEqual(tools.map((tool) => [tool.name, tool.group, tool.source]),
-    [["method_compile", "methods", "image"], ["forwarded", "plugin", "plugin"], ["image_start", "plugin", "plugin"]]);
+    [["method_compile", "methods", "image"], ["forwarded", "plexus", "plexus"], ["image_start", "plexus", "plexus"]]);
   assert.deepEqual(schemaOptions(tools[0].inputSchema), ["source[]", "protocol", "side=class", "force"], "the image's own schema is left alone");
   assert.deepEqual(schemaOptions(tools[1].inputSchema), ["image"]);
 });
 
 test("a set counts its own component: a forwarded call counts for the forwarding entry, its added arguments there", () => {
   const calls = [mcp("method_compile", { class: "A", source: "x", protocol: "p", image: "p13" }), mcp("image_start", { image: "p13" })];
-  const plugin = coverageOf(pluginInventory(), [calls], { counts: "plugin" });
+  const plugin = coverageOf(pluginInventory(), [calls], { counts: "plexus" });
   assert.deepEqual(plugin.tools.map((tool) => [tool.name, tool.ok, tool.used]), [["forwarded", 1, ["image"]], ["image_start", 1, ["image"]]]);
   assert.equal(plugin.toolCount, 2);
   const image = coverageOf(pluginInventory(), [calls], { counts: "image" });
@@ -163,7 +163,7 @@ test("a set counts its own component: a forwarded call counts for the forwarding
 test("a forwarded tool_call counts for the forwarding entry once, with the arguments it gave the server", () => {
   const inventory = pluginInventory();
   inventory.tools.push({ name: "tool_call", group: "tool-catalog", source: "image", inputSchema: toolCall });
-  const coverage = coverageOf(inventory, [[mcp("tool_call", { name: "method_compile", arguments: { class: "A", source: "x", image: "p13" } })]], { counts: "plugin" });
+  const coverage = coverageOf(inventory, [[mcp("tool_call", { name: "method_compile", arguments: { class: "A", source: "x", image: "p13" } })]], { counts: "plexus" });
   const forwarded = coverage.tools.find((tool) => tool.name === "forwarded");
   assert.equal(forwarded.calls, 1);
   assert.deepEqual(forwarded.used, []);
@@ -178,4 +178,14 @@ test("work on a mount counts for the area it touched, each operation an option",
   ]], { counts: "pifs" });
   assert.deepEqual(coverage.tools.map((tool) => [tool.name, tool.used]), [["tonel", ["rename"]], ["errors", ["read"]]]);
   assert.deepEqual(coverage.unknownTools, ["secrets"]);
+});
+
+test("a task that means to bring out a tool or an option the component lost is told so", () => {
+  const inventory = { tools: [
+    { name: "class_get", source: "image", inputSchema: { properties: { name: { type: "string" }, offset: { type: "integer" } }, required: ["name"] } },
+    { name: "image_list", source: "plexus", inputSchema: {} },
+  ] };
+  assert.deepEqual(missingDraws(inventory, { class_get: ["offset"] }, { counts: "image" }), []);
+  assert.deepEqual(missingDraws(inventory, { class_get: ["offset", "includeComment"], class_info: [], image_list: [] }, { counts: "image" }),
+    ["class_get includeComment", "class_info", "image_list"]);
 });

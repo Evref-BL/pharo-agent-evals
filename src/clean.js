@@ -1,46 +1,28 @@
-// Deletes the work directory's projects and every image in their scopes, and
-// the checkouts tasks made.
+// Deletes the work directory's projects and images, and the checkouts tasks
+// made. PLexus's bases and VMs stay: the next image is made from them.
 //
-//   node src/clean.js [--work <dir>] [--image <directory name>]...
-//
-// --image deletes an image of no project, by its directory name in PLexus's
-// store, such as one left by a project whose directory is gone.
+//   node src/clean.js [--work <dir>]
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { defaultWork, run, usePlexusHome } from "./exec.js";
-import { deleteOrphanImage, deleteProjectImages } from "./images.js";
+import { defaultWork, run, useWorkDirectory } from "./exec.js";
+import { deleteImages, imagesIn } from "./images.js";
 
-const { values: options } = parseArgs({
-  options: {
-    work: { type: "string", default: defaultWork },
-    image: { type: "string", multiple: true, default: [] },
-  },
-});
-usePlexusHome(options.work);
+const { values: options } = parseArgs({ options: { work: { type: "string", default: defaultWork } } });
+const work = useWorkDirectory(options.work);
 
-// The image projects first: stopping an image unmounts the projection the
-// PIFS set's project holds, and deleting files inside a mount deletes code.
-const projectDirs = ["images", "projects"]
-  .map((kind) => path.join(options.work, kind))
-  .filter((dir) => fs.existsSync(dir))
-  .flatMap((dir) => fs.readdirSync(dir).map((name) => path.join(dir, name)));
+// The images first: stopping one unmounts the projection the PIFS set's
+// project holds, and deleting files inside a mount deletes code.
+await deleteImages(imagesIn());
 
-const mounts = () => run("mount", []).stdout.split("\n");
-for (const dir of projectDirs) {
-  deleteProjectImages(dir);
-  const real = fs.realpathSync(dir);
-  const mountedInside = () => mounts().filter((line) => line.includes(` on ${dir}/`) || line.includes(` on ${real}/`));
+const projects = path.join(work, "projects");
+if (fs.existsSync(projects)) {
+  const real = fs.realpathSync(projects);
+  const mountedInside = () => run("mount", []).stdout.split("\n").filter((line) => line.includes(` on ${projects}/`) || line.includes(` on ${real}/`));
   // A stopped image's daemon unmounts within seconds.
   for (let waited = 0; waited < 20 && mountedInside().length; waited += 1) run("sleep", ["1"]);
   const inside = mountedInside();
-  if (inside.length) throw new Error(`${dir} still holds a mount, left in place:\n${inside.join("\n")}`);
-  fs.rmSync(dir, { recursive: true, force: true });
-  console.log(`deleted ${dir} and its images`);
+  if (inside.length) throw new Error(`${projects} still holds a mount, left in place:\n${inside.join("\n")}`);
 }
-
-fs.rmSync(path.join(options.work, "checkouts"), { recursive: true, force: true });
-for (const imageName of options.image) {
-  deleteOrphanImage(imageName);
-  console.log(`deleted image ${imageName}`);
-}
+for (const name of ["projects", "checkouts", "state"]) fs.rmSync(path.join(work, name), { recursive: true, force: true });
+console.log(`deleted the projects and images of ${work}`);

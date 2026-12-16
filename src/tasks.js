@@ -2,9 +2,11 @@
 //
 //   task.json  title; packages to install before the run, by name from src/
 //              or as { name, from }; setup, Smalltalk evaluated after them;
-//              grade, the packages and test classes that decide the result;
-//              draws, the tools and options the task is meant to bring out;
-//              images, those a task declares itself, which a run keeps;
+//              grade, the packages and test classes that decide the result,
+//              and restart, true to run them once the image was stopped
+//              without being saved and started again;
+//              draws, the tools and options the task is meant to bring out,
+//              which src/verify.js looks for in the component;
 //              restart, true to stop the image without saving it once setup
 //              has run, and start it again: what setup changed since it last
 //              saved the image is lost, and its history stays on disk.
@@ -18,6 +20,8 @@
 //              done once, after the first call `when` accepts.
 //   solution.st or solution.js (solve(context)): a reference solution, which
 //              src/verify.js holds the grader against. Never shown to an agent.
+//   answers.js optional: more answers for src/verify.js, `right` and `wrong`,
+//              each a name and a function of the context.
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -51,6 +55,7 @@ export async function loadTasks({ root = tasksRoot, sets: wantedSets, wanted } =
       grade: {
         packages: (spec.grade?.packages ?? []).map((each) => packageSource(dir, each)),
         tests: spec.grade?.tests ?? [],
+        restart: spec.grade?.restart ?? false,
       },
       prompt: fs.readFileSync(path.join(dir, "prompt.md"), "utf8"),
       dir,

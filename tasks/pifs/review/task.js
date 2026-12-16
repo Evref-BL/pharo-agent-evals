@@ -8,13 +8,13 @@ import { must, run } from "../../../src/exec.js";
 const author = ["-c", "user.name=ada", "-c", "user.email=ada@localhost"];
 const tonelFile = (mountPath) => path.join(mountPath, "tonel", "Eval-Billing", "EvalInvoice.class.st");
 
-export function prepare({ project, agentDir, checkouts, taskDir, call }) {
+export async function prepare({ project, agentDir, checkouts, taskDir, call }) {
   const billing = path.join(checkouts, "billing");
   fs.cpSync(path.join(taskDir, "fixture"), billing, { recursive: true });
   must("git", ["init", "-q", "-b", "main"], { cwd: billing });
   must("git", ["add", "-A"], { cwd: billing });
   must("git", [...author, "commit", "-q", "-m", "Bill invoice lines"], { cwd: billing });
-  call("tool_call", { name: "repository_attach", arguments: { repository: "billing", location: billing, subdirectory: "src", packages: ["Eval-Billing", "Eval-Billing-Tests"] } });
+  await call("tool_call", { name: "repository_attach", arguments: { repository: "billing", location: billing, subdirectory: "src", packages: ["Eval-Billing", "Eval-Billing-Tests"] } });
   const draft = fs.readFileSync(path.join(taskDir, "draft", "EvalInvoice.class.st"), "utf8");
   fs.mkdirSync(path.join(agentDir, "drafts"), { recursive: true });
   fs.writeFileSync(path.join(agentDir, "drafts", "EvalInvoice.class.st"), draft);

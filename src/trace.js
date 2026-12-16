@@ -3,7 +3,7 @@
 // the surface it went through.
 //
 // Surfaces:
-//   cli  - `pharo-agent ...` in the shell, the plugin's terminal surface
+//   cli  - `plexus image ...` in the shell
 //   pifs - a file tool or shell command on a source projection, with the
 //          operations it made there (`mount`: each { op, path }, the path
 //          relative to the mount's root)
@@ -18,12 +18,12 @@ const fileToolOps = {
   write: "write", edit: "write", multiedit: "write", patch: "write", apply_patch: "write",
 };
 
-// A projection: the plugin's, under .pharo-agent/mounts/<image>, or the PIFS
-// set's, at pharo-image-fs in the project. Group 1 is the path inside it.
-const mountPattern = /(?:\.pharo-agent\/mounts\/[^/\s'"`]+|pharo-image-fs)(?=$|[/\s'"`;|&)])(\/[^\s'"`;|&)<>]*)?/g;
+// The PIFS set's projection, at pharo-image-fs in the project. Group 1 is the
+// path inside it.
+const mountPattern = /pharo-image-fs(?=$|[/\s'"`;|&)])(\/[^\s'"`;|&)<>]*)?/g;
 
 // The names the harness registers MCP servers under in an OpenCode config.
-const mcpServerPrefix = /^(?:pharo|plexus|launcher)[_-]/i;
+const mcpServerPrefix = /^(?:pharo|plexus)[_-]/i;
 
 /** The paths inside a projection a text names, relative to its root ("" for the root). */
 export function mountPaths(text) {
@@ -138,12 +138,9 @@ export function parseEvents(text) {
 export function classifyCall(tool, input = {}) {
   if (tool === "bash" || tool === "shell") {
     const command = String(input.command ?? "");
-    const pharoTool = /pharo-agent\s+pharo\s+([\w-]+)/.exec(command);
-    if (pharoTool) return { surface: "cli", name: pharoTool[1] };
-    const image = /pharo-agent\s+image\s+([\w-]+)/.exec(command);
+    // PLexus's own command, or the package through npx.
+    const image = /\bplexus(?:@[\w.-]+)?\s+image\s+([a-z]+)/.exec(command);
     if (image) return { surface: "cli", name: `image_${image[1]}` };
-    const other = /pharo-agent\s+([\w-]+)/.exec(command);
-    if (other) return { surface: "cli", name: other[1].replace(/^-+/, "") };
     const mount = unique(shellMountOps(command, input.workdir));
     if (mount.length) return { surface: "pifs", name: "shell", mount };
     return { surface: "host", name: "shell" };
@@ -162,6 +159,21 @@ export function classifyCall(tool, input = {}) {
   return { surface: "host", name: tool };
 }
 
+const writes = { class_create: /./, class_update: /./, method_compile: /./, evaluate: /<<|subclass:|compile/ };
+
+/**
+ * Whether a call writes code naming a class into an image: what a task's
+ * disruption waits for, whichever tool the agent took, directly or through
+ * tool_call.
+ */
+export function writesClassInto(call, image, className) {
+  if (call.surface !== "mcp") return false;
+  const carried = call.name === "tool_call" ? call.args?.arguments : undefined;
+  const name = carried ? call.args.name : call.name;
+  return Boolean(writes[name]?.test(call.input))
+    && (call.args?.image ?? carried?.image) === image && call.input.includes(className);
+}
+
 // A call's arguments as a coverage reads them: every name and structure kept,
 // long text such as method source cut, so a result stays small.
 export function compactArgs(value) {
@@ -171,19 +183,11 @@ export function compactArgs(value) {
   return value;
 }
 
-/** The JSON object a `pharo-agent pharo <tool> '<json>'` command passes, when it can be read. */
-export function cliArguments(command) {
-  const match = /pharo-agent\s+pharo\s+[\w-]+\s+'(\{.*\})'/s.exec(command) ?? /pharo-agent\s+pharo\s+[\w-]+\s+"(\{.*\})"/s.exec(command);
-  if (!match) return {};
-  try { return JSON.parse(match[1]); } catch { return {}; }
-}
-
 function argumentsOf(classified, input, tool) {
   // A code-mode program is the call itself: kept whole, whatever it called.
   if (tool === "execute") return { code: String(input.code ?? "") };
   if (classified.surface === "mcp") return compactArgs(input);
   if (classified.surface === "pifs") return { mount: classified.mount };
-  if (classified.surface === "cli") return compactArgs(cliArguments(String(input.command ?? "")));
   return undefined;
 }
 
@@ -207,6 +211,8 @@ export function summarize(events) {
   let steps = 0;
   let finishReason;
   let finalText = "";
+  const errors = [];
+  const skills = new Set();
 
   for (const event of events) {
     const part = event.part ?? {};
@@ -220,6 +226,9 @@ export function summarize(events) {
       tokens.peakContext = Math.max(tokens.peakContext, context);
       tokens.output += t.output ?? 0;
       tokens.reasoning += t.reasoning ?? 0;
+    } else if (event.type === "error") {
+      const { type, message } = event.error ?? {};
+      errors.push({ type, message: String(message ?? JSON.stringify(event.error ?? event)).slice(0, 500) });
     } else if (event.type === "text" && part.text) {
       finalText = part.text;
     } else if (event.type === "tool_use") {
@@ -227,6 +236,8 @@ export function summarize(events) {
       const input = state.input ?? {};
       const output = outputText(state);
       const classified = classifyCall(part.tool, input);
+      if (part.tool === "skill" && succeeded(state)) skills.add(String(input.id ?? input.name));
+      for (const [, name] of JSON.stringify(input).matchAll(/skills\/([\w-]+)/g)) skills.add(name);
       // OpenCode's read on a directory lists it.
       if (classified.mount && part.tool === "read" && /^Read directory/.test(output)) {
         classified.mount = classified.mount.map((each) => ({ ...each, op: "list" }));
@@ -262,6 +273,9 @@ export function summarize(events) {
   return {
     steps,
     finishReason,
+    errors,
+    // OpenCode asks again, without end, a model that does not answer.
+    endedRetrying: events.at(-1)?.type === "retry",
     wallMs: timestamps.length ? Math.max(...timestamps) - Math.min(...timestamps) : 0,
     toolMs: calls.reduce((sum, call) => sum + call.ms, 0),
     tokens,
@@ -270,7 +284,7 @@ export function summarize(events) {
     bySurface,
     byName,
     guideRead: mentions(/pharo\.AGENTS\.md/),
-    skillsRead: [...new Set(calls.flatMap((call) => [...call.input.matchAll(/skills\/([\w-]+)/g)].map((m) => m[1])))],
+    skillsRead: [...skills],
     agentRanTests: calls.some((call) => call.name === "test_run" && call.ok),
     calls,
     finalText: finalText.slice(0, 2000),

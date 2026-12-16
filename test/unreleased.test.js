@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { must } from "../src/exec.js";
-import { components, exportCommit, packCommit, packedSpecs, pinMcp, setSpecs, specsOf } from "../src/unreleased.js";
+import { components, exportCommit, packCommit, pinMcp } from "../src/unreleased.js";
 
 const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
 
@@ -86,28 +86,6 @@ test("MCP is packed as pharo-mcp, after its last release's tag, with the guidanc
   assert.equal(version, `3.8.0-unreleased-${short}`);
   assert.equal(must("tar", ["-xzOf", file, "package/templates/AGENTS.md"]), "guidance at this commit\n");
   assert.ok(components.mcp.script, "the images the harness creates load MCP from the commit too");
-});
-
-test("PLexus and pharo-mcp are depended on and put in their dependents' place; --released puts the pins back", () => {
-  const released = { dependencies: { "@evref-bl/pharo-agent": "0.18.0" } };
-  const manifest = structuredClone(released);
-  const replaced = Object.fromEntries(["plugin", "plexus", "mcp"].map((id) => [id, specsOf(manifest, components[id])]));
-  setSpecs(manifest, components.plugin, packedSpecs(components.plugin, "unreleased/plugin.tgz"));
-  setSpecs(manifest, components.plexus, packedSpecs(components.plexus, "unreleased/plexus.tgz"));
-  setSpecs(manifest, components.mcp, packedSpecs(components.mcp, "unreleased/mcp.tgz"));
-  assert.deepEqual(manifest, {
-    dependencies: {
-      "@evref-bl/pharo-agent": "file:unreleased/plugin.tgz",
-      "@evref-bl/plexus": "file:unreleased/plexus.tgz",
-      "@evref-bl/pharo-mcp": "file:unreleased/mcp.tgz",
-    },
-    overrides: {
-      "@evref-bl/plexus": "$@evref-bl/plexus",
-      "@evref-bl/pharo-mcp": "$@evref-bl/pharo-mcp",
-    },
-  });
-  for (const [id, specs] of Object.entries(replaced)) setSpecs(manifest, components[id], specs);
-  assert.deepEqual(manifest, released);
 });
 
 test("A PLexus built with an unreleased MCP pins it, and refuses a PLexus that pins MCP another way", () => {

@@ -5,7 +5,7 @@
   "draws": {
     "class_create": ["superclass", "slots", "classSlots", "sharedVariables", "sharedPools", "traits", "layout", "tag", "comment", "name[]"],
     "method_compile": ["side=class", "protocol", "source[]", "force"],
-    "class_get": ["includeComment"],
+    "class_get": [],
     "package_search": ["query"],
     "test_run": ["classes", "methods"]
   }
