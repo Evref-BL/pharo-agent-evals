@@ -10,9 +10,12 @@ compared with a number instead of an impression.
   Together, its tasks are meant to bring out the component's tools and their
   options. Where it applies, something also happens to the agent while it
   works: an image closes, or a colleague changes a method.
+  The `studies` set is different: it holds tasks that programmers did in
+  published studies of debugging tools, on the code they had, so that agents
+  can be set beside them.
 - **A variant** is what the agent gets: one component alone, or the plugin.
-  The plugin has no set of its own, since it adds skills and no tool. Both
-  sets run under it, which shows what the skills bring.
+  The plugin has no set of its own, since it adds skills and no tool. Every
+  set runs under it, which shows what the skills bring.
 - **A run** is one headless [OpenCode](https://opencode.ai/) session on one
   task, with a model served by [Ollama](https://ollama.com/).
 - **A suite** runs the tasks of one set several times, under one or more
@@ -47,12 +50,14 @@ npm run suite -- --set plexus --suite plexus-1 --repeats 1
 npm run report -- results/plexus-1
 ```
 
-`verify` needs no model, and CI runs it for both sets. It checks that each
+`verify` needs no model, and CI runs it for every set. It checks that each
 task's grader fails the starting state and passes the reference solution, and
 that the tools and options the task is meant to bring out still exist.
 
 `suite` takes `--variants`, `--tasks`, `--repeats`, `--model`, `--context` and
-`--timeout`; the head of `src/suite.js` gives their defaults. `--model` takes
+`--timeout`; the head of `src/suite.js` gives their defaults. `--template`
+names the Pharo the images are made from, for `suite` and `verify`; by default
+it is the set's, which `src/sets.js` gives. `--model` takes
 any model that `ollama list` names. The suite makes a variant of it in Ollama
 with the context an agent needs, named `<model>-ctx65536`. Results and the
 report are in `results/<suite>/`.
@@ -79,7 +84,8 @@ Everything a run needs is in the work directory: `$PHARO_EVALS_WORK`, or
 `pharo-agent-evals` in the system's temporary directory. PLexus, MCP and
 OpenCode read their settings there and never the user's, so a run reports
 nothing to a telemetry study the user joined.
-`npm run clean` deletes the projects and images in it.
+`npm run clean` deletes the projects and images in it. The `studies` set
+clones the studies' projects from GitHub once, into `studies/` there.
 
 Every run starts from a new project and a new image.
 

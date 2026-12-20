@@ -15,7 +15,7 @@ import { grade } from "./grade.js";
 import { callImage, deleteImages } from "./images.js";
 import { inventoryFor } from "./inventory.js";
 import { fillIn, prepareProject, setUpTask, taskContext } from "./project.js";
-import { sets } from "./sets.js";
+import { sets, setTemplate } from "./sets.js";
 import { loadTasks } from "./tasks.js";
 import { variants } from "./variants.js";
 
@@ -24,7 +24,7 @@ const { values: options } = parseArgs({
     set: { type: "string", default: "mcp" },
     variant: { type: "string" },
     tasks: { type: "string" },
-    template: { type: "string", default: "14" },
+    template: { type: "string" },
     work: { type: "string", default: defaultWork },
   },
 });
@@ -52,7 +52,7 @@ const tasks = await loadTasks({ sets: [set.id], wanted: options.tasks?.split(","
 
 /** The task set up in a project and an image of its own. */
 async function setUp(task) {
-  const project = await prepareProject({ work, variant, template: options.template });
+  const project = await prepareProject({ work, variant, template: setTemplate(set, options.template) });
   await setUpTask(project, task);
   return project;
 }

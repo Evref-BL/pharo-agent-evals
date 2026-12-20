@@ -1,0 +1,10 @@
+{
+  "title": "Find why a student's level marker is not printed (object-centric breakpoints study, Ammolite)",
+  "setup": "../material.st",
+  "grade": { "packages": ["Eval-Studies-Ammolite-Grade"], "tests": ["EvalStudiesAmmoliteGradeTest"] },
+  "draws": {
+    "debug_watch": [],
+    "method_reference_search": [],
+    "evaluate": []
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "title": "Find why a corner light cannot be switched on (object-centric breakpoints study, Lights Out)",
+  "setup": "../material.st",
+  "grade": { "packages": ["Eval-Studies-LightsOut-Grade"], "tests": ["EvalStudiesLightsOutGradeTest"] },
+  "draws": {
+    "debug_watch": [],
+    "method_reference_search": [],
+    "method_remove": []
+  }
+}
