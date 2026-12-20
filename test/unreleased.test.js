@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { must } from "../src/exec.js";
+import { installedBuilds, must } from "../src/exec.js";
 import { components, exportCommit, packCommit, pinMcp } from "../src/unreleased.js";
 
 const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
@@ -114,4 +114,19 @@ test("A PLexus built with an unreleased MCP pins it, and refuses a PLexus that p
   pinMcp(tree, { version: "3.8.0-unreleased-8d9fcc5", commit });
   assert.equal(fs.readFileSync(scripts, "utf8"), pinned.replace("`v${version}`", `"${commit}"`));
   assert.throws(() => pinMcp(tree, { version: "3.8.0-unreleased-1fca0f9", commit: "1fca0f9".padEnd(40, "0") }), /PLexus changed how it pins MCP/);
+});
+
+test("a build counts only while package.json installs it, so a pin made since wins", () => {
+  const record = {
+    plugin: { tarball: "unreleased/evref-bl-pharo-agent-0.18.0-unreleased-9baee5d.tgz", replaced: "0.18.0" },
+    mcp: { tarball: "unreleased/evref-bl-pharo-mcp-4.14.0-unreleased-1234567.tgz", script: "unreleased/MCP-1234567.st" },
+  };
+  const manifest = {
+    dependencies: {
+      "@evref-bl/pharo-agent": "1.11.0",
+      "@evref-bl/pharo-mcp": "file:unreleased/evref-bl-pharo-mcp-4.14.0-unreleased-1234567.tgz",
+    },
+  };
+  assert.deepEqual(Object.keys(installedBuilds(record, manifest)), ["mcp"]);
+  assert.deepEqual(installedBuilds(record, { dependencies: { "@evref-bl/pharo-agent": "1.11.0" } }), {});
 });
