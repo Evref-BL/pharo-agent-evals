@@ -352,8 +352,8 @@ details .body { padding: 10px 4px 18px; display: grid; gap: 10px; }
   <p>${plural(tasks.length, "task")}, ${plural(suite.repeats, "run")} of each per variant. A run is solved when every hidden check passes once the agent has stopped: grading tests installed only then, and checks on the files it was asked to write. What the agent says does not count.</p>
   <div class="setup">
     <span>model <b>${esc(v.model)}</b> ${esc(v.modelDetails?.parameter_size ?? "")} ${esc(v.modelDetails?.quantization_level ?? "")}${v.modelDigest ? ` <code>${esc(v.modelDigest.slice(0, 12))}</code>` : ""}</span>
-    ${v.modelContext ? `<span>context <b>${esc(v.modelContext)}</b></span>` : ""}<span>pharo-agent <b>${esc(v.pharoAgent)}</b></span>${v.plexus ? `<span>PLexus <b>${esc(v.plexus)}</b></span>` : ""}${v.pharoMcp ? `<span>MCP <b>${esc(v.pharoMcp)}</b></span>` : ""}${Object.entries(v.unreleased ?? {}).map(([id, at]) => `<span>unreleased ${esc(id)} <b>${esc(at)}</b></span>`).join("")}<span>OpenCode <b>${esc(versionOf(v.opencode))}</b></span>
-    <span>Ollama <b>${esc(versionOf(v.ollama))}</b></span><span>${esc(suite.template)}</span><span>${esc(v.machine)}</span>
+    ${v.modelContext ? `<span>context <b>${esc(v.modelContext)}</b></span>` : ""}<span>pharo-agent <b>${esc(v.pharoAgent)}</b></span>${v.plexus ? `<span>PLexus <b>${esc(v.plexus)}</b></span>` : ""}${v.pharoMcp ? `<span>MCP <b>${esc(v.pharoMcp)}</b></span>` : ""}${Object.entries(v.unreleased ?? {}).map(([id, at]) => `<span>unreleased ${esc(id)} <b>${esc(at)}</b></span>`).join("")}${v.opencode ? `<span>OpenCode <b>${esc(versionOf(v.opencode))}</b></span>` : ""}${v.claudeCode ? `<span>Claude Code <b>${esc(versionOf(v.claudeCode))}</b></span>` : ""}
+    ${v.ollama ? `<span>Ollama <b>${esc(versionOf(v.ollama))}</b></span>` : ""}${v.modelEffort && v.modelEffort !== "default" ? `<span>effort <b>${esc(v.modelEffort)}</b></span>` : ""}<span>${esc(suite.template)}</span><span>${esc(v.machine)}</span>
     <span>timeout <b>${seconds(suite.timeoutSeconds)}</b></span><span>started <b>${esc(suite.started.slice(0, 16).replace("T", " "))}</b> UTC</span>
   </div>
   ${runs.length < expected ? `<div class="progress">In progress: ${runs.length} of ${expected} runs finished.</div>` : ""}
@@ -386,7 +386,7 @@ ${coverageSection(variants, coverage, set)}
 
 <section>
   <h2>Tools used</h2>
-  <p>Every call, by the surface it went through: <code>cli</code> is <code>plexus image</code> in the shell, <code>mcp</code> is a Pharo tool, <code>host</code> is OpenCode's own tools.</p>
+  <p>Every call, by the surface it went through: <code>cli</code> is <code>plexus image</code> in the shell, <code>mcp</code> is a Pharo tool, <code>host</code> is the agent host's own tools.</p>
   <div class="scroll"><table>
     <thead><tr><th>Surface</th><th>Tool</th>${variants.map((x, j) => `<th class="num"><span class="head-key"><i class="key s${j + 1}"></i>calls</span></th><th class="num">failed</th><th class="num">median time</th><th class="num">avg answer</th>`).join("")}</tr></thead>
     <tbody>${tools.map((row) => `<tr><td>${esc(row.surface)}</td><td><code>${esc(row.name)}</code></td>${variants.map((x) => {

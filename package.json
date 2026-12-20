@@ -1,7 +1,7 @@
 {
   "name": "pharo-agent-evals",
   "private": true,
-  "description": "Measures how coding agents use the Pharo tools and guidance, on local models.",
+  "description": "Measures how coding agents use the Pharo tools and guidance, on local models and on the subscriptions of their makers.",
   "type": "module",
   "license": "Apache-2.0",
   "engines": {
@@ -13,7 +13,8 @@
     "suite": "node src/suite.js",
     "report": "node src/report.js",
     "clean": "node src/clean.js",
-    "unreleased": "node src/unreleased.js"
+    "unreleased": "node src/unreleased.js",
+    "login": "node src/login.js"
   },
   "dependencies": {
     "@evref-bl/pharo-agent": "1.11.0",
