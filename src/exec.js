@@ -14,7 +14,24 @@ export const binDirectory = path.join(repoRoot, "node_modules", ".bin");
 // for each, the commit, and the tarball installed or MCP's load script.
 export const unreleasedDirectory = path.join(repoRoot, "unreleased");
 export const unreleasedRecord = path.join(unreleasedDirectory, "components.json");
-export const unreleased = fs.existsSync(unreleasedRecord) ? JSON.parse(fs.readFileSync(unreleasedRecord, "utf8")) : {};
+
+/**
+ * The builds of a record that package.json still installs. A pin written
+ * since, by a pull request or by hand, wins over the build it replaced: its
+ * record is left behind in the ignored unreleased/, and would otherwise load
+ * that build's MCP into every image, and put its old pins back on --released.
+ */
+export function installedBuilds(record, manifest) {
+  const installed = new Set(Object.values(manifest.dependencies ?? {}));
+  return Object.fromEntries(Object.entries(record).filter(([, entry]) => installed.has(`file:${entry.tarball}`)));
+}
+
+export const unreleased = fs.existsSync(unreleasedRecord)
+  ? installedBuilds(
+    JSON.parse(fs.readFileSync(unreleasedRecord, "utf8")),
+    JSON.parse(fs.readFileSync(path.join(repoRoot, "package.json"), "utf8")),
+  )
+  : {};
 
 // Where the scripts work unless --work names another directory.
 export const defaultWork = process.env.PHARO_EVALS_WORK ?? path.join(os.tmpdir(), "pharo-agent-evals");
