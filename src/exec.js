@@ -65,6 +65,37 @@ export function installedManifest(name) {
   return JSON.parse(fs.readFileSync(path.join(repoRoot, "node_modules", ...name.split("/"), "package.json"), "utf8"));
 }
 
+/**
+ * The agent's PATH. This machine may have the components' commands on its
+ * own, from a global install: stubs that refuse come first, since no variant
+ * gives an agent the commands.
+ */
+export function agentPath(work) {
+  const stubs = path.join(work, "stubs");
+  fs.mkdirSync(stubs, { recursive: true });
+  for (const command of ["pharo-agent", "plexus", "pharo-mcp"]) {
+    fs.writeFileSync(path.join(stubs, command), `#!/bin/sh\necho "${command}: command not found" >&2\nexit 127\n`, { mode: 0o755 });
+  }
+  return `${stubs}:${process.env.PATH}`;
+}
+
+/**
+ * The agent's shell: the stubs first on its PATH, and none of the user's
+ * shell files. Both hosts run commands in $SHELL, and Claude Code takes its
+ * PATH from a login shell, which the user's files would change. It is zsh
+ * where the machine has it, which reads them from ZDOTDIR; bash reads
+ * BASH_ENV when not interactive, but a login bash reads the user's.
+ */
+export function agentShell(work) {
+  const PATH = agentPath(work);
+  const files = path.join(work, "shell");
+  fs.mkdirSync(files, { recursive: true });
+  const first = `export PATH='${path.join(work, "stubs").replaceAll("'", "'\\''")}':"$PATH"\n`;
+  for (const file of [".zshenv", ".zprofile", ".zshrc", "bash_env"]) fs.writeFileSync(path.join(files, file), first);
+  const zsh = ["/bin/zsh", "/usr/bin/zsh"].find((each) => fs.existsSync(each));
+  return { PATH, ZDOTDIR: files, BASH_ENV: path.join(files, "bash_env"), ...(zsh && { SHELL: zsh }) };
+}
+
 export function runEnvironment(extra = {}) {
   return { ...process.env, PATH: `${binDirectory}:${process.env.PATH}`, ...extra };
 }

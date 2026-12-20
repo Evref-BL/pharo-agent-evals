@@ -21,16 +21,30 @@ export function resumed(recorded, now) {
 }
 
 /**
- * Why a run says nothing of the agent, or undefined when it does: the model
- * failed, stopped answering, or OpenCode did. Such a run is no failure of
- * the agent's, and must not be recorded as one. A model that takes the whole
- * time limit, or whose answers never end, is the agent's failure.
+ * Why a run says nothing of the agent, or undefined when it does: a usage
+ * limit stopped it, another model answered, the model failed or stopped
+ * answering, or the host did. Such a run is no failure of the agent's, and
+ * must not be recorded as one. A model that takes the whole time limit, or
+ * whose answers never end, is the agent's failure.
+ *
+ * `asked` is the model the suite runs, when the host says which answered,
+ * and `answersAs` whether a model that answered is that one. `beyond` names
+ * what the host offered the agent that a run must not have.
  */
-export function notMeasured({ exitCode, timedOut }, trace) {
+export function notMeasured({ exitCode, timedOut }, trace, { host = "OpenCode", asked, answersAs = (a, b) => a === b, beyond = () => [] } = {}) {
+  if (trace.limit) return `a usage limit is reached: ${trace.limit}`;
+  const others = asked ? (trace.models ?? []).filter((model) => !answersAs(model, asked)) : [];
+  if (others.length) return `${others.join(", ")} answered, not ${asked}`;
+  const extra = beyond(trace);
+  if (extra.length) return `${host} offered ${extra.join(", ")}, which a run must not have`;
   const last = trace.errors.at(-1);
-  if (last?.type === "output-limit") return undefined;
+  if (last?.type === "output-limit" || trace.contextFull) return undefined;
   if (trace.endedRetrying) return "the model stopped answering";
+  // A run stopped at the time limit may end in an error its stop caused.
   if (timedOut) return undefined;
-  if (exitCode !== 0 || !trace.steps) return `OpenCode exited ${exitCode} after ${trace.steps} steps${last ? `: ${last.message}` : ""}`;
+  if (trace.hostError) return `${host} ended with an error: ${trace.hostError}`;
+  if (exitCode !== 0 || !trace.steps || trace.noResult) {
+    return `${host} exited ${exitCode} after ${trace.steps} steps${last ? `: ${last.message}` : ""}`;
+  }
   return undefined;
 }

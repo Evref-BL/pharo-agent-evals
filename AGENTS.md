@@ -10,9 +10,10 @@ npm test
 npm run verify -- --set <set>   # makes Pharo images; each grader against right and wrong answers
 ```
 
-A suite needs Ollama and runs for hours: start one only when asked. Look at
-its first run before leaving it: a run that says nothing of the agent stops
-the suite.
+A suite runs for hours, on Ollama or on the user's subscription: start one
+only when asked. Signing in is the user's (`npm run login`). Look at its
+first run before leaving it: a run that says nothing of the agent stops the
+suite.
 
 ## Issues and pull requests
 

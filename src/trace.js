@@ -1,14 +1,17 @@
 // Reads an OpenCode `run --format json` event stream into the numbers a
 // report compares: steps, tokens, time, and every tool call, attributed to
-// the surface it went through.
+// the surface it went through. claudeTrace.js reads Claude Code's into the
+// same numbers.
 //
 // Surfaces:
 //   cli  - `plexus image ...` in the shell
 //   mcp  - a tool of an MCP server registered with the host
 //   host - the host's own tools
 
-// The names the harness registers MCP servers under in an OpenCode config.
-const mcpServerPrefix = /^(?:pharo|plexus)[_-]/i;
+// The names a host gives the tools of the servers the harness registers:
+// pharo_evaluate in OpenCode; mcp__pharo__evaluate in Claude Code, and
+// mcp__plugin_pharo-agent_pharo__evaluate for the plugin's server there.
+const mcpServerPrefix = /^(?:mcp__(?:plugin_[\w-]+?_)?)?(?:pharo|plexus)(?:__|[_-])/i;
 
 export function parseEvents(text) {
   return text.split("\n").filter(Boolean).flatMap((line) => {
@@ -17,7 +20,7 @@ export function parseEvents(text) {
 }
 
 export function classifyCall(tool, input = {}) {
-  if (tool === "bash" || tool === "shell") {
+  if (tool === "bash" || tool === "shell" || tool === "Bash") {
     const command = String(input.command ?? "");
     // PLexus's own command, or the package through npx.
     const image = /\bplexus(?:@[\w.-]+)?\s+image\s+([a-z]+)/.exec(command);
@@ -107,24 +110,52 @@ export function summarize(events) {
     } else if (event.type === "tool_use") {
       const state = part.state ?? {};
       const input = state.input ?? {};
-      const output = outputText(state);
-      const classified = classifyCall(part.tool, input);
       if (part.tool === "skill" && succeeded(state)) skills.add(String(input.id ?? input.name));
-      for (const [, name] of JSON.stringify(input).matchAll(/skills\/([\w-]+)/g)) skills.add(name);
-      calls.push({
-        ...classified,
-        tool: part.tool,
-        args: argumentsOf(classified, input, part.tool),
-        ok: succeeded(state),
-        ms: (state.time?.end ?? 0) - (state.time?.start ?? 0),
-        inputChars: JSON.stringify(input).length,
-        outputChars: output.length,
-        input: JSON.stringify(input).slice(0, 400),
-        output: output.slice(0, 400),
-      });
+      for (const name of skillsNamed(input)) skills.add(name);
+      calls.push(callRecord(part.tool, input, {
+        ok: succeeded(state), ms: (state.time?.end ?? 0) - (state.time?.start ?? 0), output: outputText(state),
+      }));
     }
   }
 
+  const timestamps = events.map((event) => event.timestamp).filter(Number.isFinite);
+  return tally({
+    steps,
+    finishReason,
+    errors,
+    // OpenCode asks again, without end, a model that does not answer.
+    endedRetrying: events.at(-1)?.type === "retry",
+    wallMs: timestamps.length ? Math.max(...timestamps) - Math.min(...timestamps) : 0,
+    tokens,
+    calls,
+    skills,
+    finalText,
+  });
+}
+
+/** A call as a summary holds it, whichever host made it. */
+export function callRecord(tool, input, { ok, ms, output }) {
+  const classified = classifyCall(tool, input);
+  return {
+    ...classified,
+    tool,
+    args: argumentsOf(classified, input, tool),
+    ok,
+    ms,
+    inputChars: JSON.stringify(input).length,
+    outputChars: output.length,
+    input: JSON.stringify(input).slice(0, 400),
+    output: output.slice(0, 400),
+  };
+}
+
+/** The skills a call names in its arguments, by their folder. */
+export function skillsNamed(input) {
+  return [...JSON.stringify(input).matchAll(/skills\/([\w-]+)/g)].map(([, name]) => name);
+}
+
+/** A run's summary, from what a host's reader took out of its events. */
+export function tally({ steps, finishReason, errors, endedRetrying, wallMs, tokens, calls, skills, finalText, ...more }) {
   const bySurface = {};
   const byName = {};
   for (const call of calls) {
@@ -138,14 +169,12 @@ export function summarize(events) {
   }
 
   const mentions = (pattern) => calls.some((call) => pattern.test(call.input));
-  const timestamps = events.map((event) => event.timestamp).filter(Number.isFinite);
   return {
     steps,
     finishReason,
     errors,
-    // OpenCode asks again, without end, a model that does not answer.
-    endedRetrying: events.at(-1)?.type === "retry",
-    wallMs: timestamps.length ? Math.max(...timestamps) - Math.min(...timestamps) : 0,
+    endedRetrying,
+    wallMs,
     toolMs: calls.reduce((sum, call) => sum + call.ms, 0),
     tokens,
     callCount: calls.length,
@@ -157,5 +186,6 @@ export function summarize(events) {
     agentRanTests: calls.some((call) => call.name === "test_run" && call.ok),
     calls,
     finalText: finalText.slice(0, 2000),
+    ...more,
   };
 }
