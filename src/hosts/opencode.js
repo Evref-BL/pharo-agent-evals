@@ -1,5 +1,4 @@
-// OpenCode: the host of the local models, which Ollama serves, and of the
-// models of the providers it signs in to, such as ChatGPT's. Its
+// OpenCode: the host of the local models, which Ollama serves. Its
 // configuration, data and state live in the work directory, not among the
 // user's.
 import fs from "node:fs";
@@ -16,70 +15,33 @@ export const installs = "opencode";
 export const defaultModel = "inkling-2-mini:26b-a5b-nvfp4";
 const program = path.join(binDirectory, "opencode");
 
-/**
- * The provider of a model named `provider/model`, such as openai/gpt-6.2-sol.
- * A name without one is Ollama's, and so is one that starts with `ollama/`,
- * for an Ollama model whose own name has a slash.
- */
-export const providerOf = (model) => (model.includes("/") && !model.startsWith("ollama/") ? model.slice(0, model.indexOf("/")) : undefined);
-const ollamaName = (model) => model.replace(/^ollama\//, "");
-
-// What would let OpenCode pay a provider by the API: a run uses the sign-in.
-const providerKey = /^(?:OPENAI|ANTHROPIC|GEMINI|GOOGLE|AZURE|AWS|OPENROUTER|GROQ|MISTRAL|XAI|DEEPSEEK|TOGETHER|FIREWORKS|CEREBRAS)_|_API_KEY$/;
-
 const home = (work) => path.join(work, "opencode");
 
 export function environment(work) {
   const dirs = Object.fromEntries(["config", "data", "state", "cache"].map((each) => [each, path.join(home(work), each)]));
-  const environment = runEnvironment({
+  return runEnvironment({
     XDG_CONFIG_HOME: dirs.config, XDG_DATA_HOME: dirs.data, XDG_STATE_HOME: dirs.state, XDG_CACHE_HOME: dirs.cache,
     OPENCODE_DISABLE_CLAUDE_CODE: "1", OPENCODE_DISABLE_AUTOUPDATE: "1",
   });
-  return Object.fromEntries(Object.entries(environment).filter(([key]) => !providerKey.test(key)));
-}
-
-/** OpenCode's own sign-in, for the user to go through: they pick the provider, then how. */
-export function login(work) {
-  // A private server, not OpenCode's shared background one, as for the runs.
-  return { command: program, args: ["auth", "login", "--standalone"], env: environment(work) };
 }
 
 /**
- * Whether OpenCode keeps an active sign-in to the provider, an account's
- * and not an API key: `auth list` gives display names, its export the
- * provider's own. The export is read here and kept nowhere.
- */
-function signedIn(env, provider) {
-  const exported = run(program, ["auth", "export", "--standalone"], { env });
-  if (exported.status !== 0) return false;
-  return JSON.parse(exported.stdout || "[]")
-    .some((each) => each.integrationID === provider && each.active !== false && each.value?.type === "oauth");
-}
-
-/**
- * Set OpenCode up for a suite's model, and answer what the runs need of
- * it: an Ollama model is served with the context given, a provider's model
- * needs its sign-in.
+ * Set OpenCode up for a suite's model, which Ollama serves with the context
+ * given, and answer what the runs need of it.
  */
 export async function start({ work, model, context, effort }) {
   const env = environment(work);
-  const provider = providerOf(model);
-  if (provider && !signedIn(env, provider)) {
-    throw new Error(`OpenCode is not signed in to ${provider} in the work directory: \`npm run login -- --host opencode\` signs in. An Ollama model whose name has a slash takes the prefix ollama/`);
-  }
-  const served = provider ? { served: model.slice(provider.length + 1) } : await serveModel(ollamaName(model), context);
+  const served = await serveModel(model, context);
   const configFile = path.join(env.XDG_CONFIG_HOME, "opencode", "opencode.json");
   fs.mkdirSync(path.dirname(configFile), { recursive: true });
   const config = JSON.parse(fs.readFileSync(path.join(repoRoot, "config", "opencode.json"), "utf8"));
-  if (!provider) {
-    config.providers.ollama.models[served.served] = {
-      name: served.served, capabilities: { tools: true, input: ["text"], output: ["text"] }, limit: { context, output: 16384 },
-    };
-  }
-  const named = `${provider ?? "ollama"}/${served.served}`;
+  config.providers.ollama.models[served.served] = {
+    name: served.served, capabilities: { tools: true, input: ["text"], output: ["text"] }, limit: { context, output: 16384 },
+  };
+  const named = `ollama/${served.served}`;
   config.model = named;
   fs.writeFileSync(configFile, `${JSON.stringify(config, null, 2)}\n`);
-  const details = served.details ?? { model };
+  const { details } = served;
   return {
     env,
     model: effort ? `${named}#${effort}` : named,
@@ -96,21 +58,9 @@ export async function start({ work, model, context, effort }) {
   };
 }
 
-/**
- * Clear what OpenCode kept of an earlier run, such as its sessions, which
- * is not for this one: all of its data and state but its sign-ins, which a
- * run may have refreshed. They live in its database with the rest, so
- * OpenCode's own export and import carry them over: the harness holds them
- * in memory, and never writes or prints them.
- */
+/** Clear what OpenCode kept of an earlier run, such as its sessions: all of its data and state. */
 export function clear(env) {
-  const exported = fs.existsSync(env.XDG_DATA_HOME) ? run(program, ["auth", "export", "--standalone"], { env }) : undefined;
-  if (exported && exported.status !== 0) throw new Error(`OpenCode could not export its sign-ins: ${exported.stderr.slice(0, 500)}`);
   for (const directory of [env.XDG_DATA_HOME, env.XDG_STATE_HOME]) fs.rmSync(directory, { recursive: true, force: true });
-  const signIns = exported ? JSON.parse(exported.stdout || "[]") : [];
-  if (!signIns.length) return;
-  const imported = run(program, ["auth", "import", "--standalone"], { env, input: exported.stdout });
-  if (imported.status !== 0) throw new Error(`OpenCode could not import its sign-ins again: ${imported.stderr.slice(0, 500)}; \`npm run login -- --host opencode\` signs in`);
 }
 
 /** The command that runs a task's prompt in the agent's project, and its environment. */

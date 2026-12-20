@@ -16,9 +16,12 @@ export function watchForDisruption({ eventsFile, disruption, context, started, r
   const record = { fired: false };
   let acting;
   const poll = () => {
-    if (record.fired || !fs.existsSync(eventsFile)) return;
+    if (record.fired) return;
+    // The file, or the files the host has made so far.
+    const files = [typeof eventsFile === "function" ? eventsFile() : eventsFile].flat().filter(Boolean);
+    const text = files.map((file) => { try { return fs.readFileSync(file, "utf8"); } catch { return ""; } }).join("\n");
     // A line still being written does not parse, and is left out.
-    for (const call of read(fs.readFileSync(eventsFile, "utf8")).calls) {
+    for (const call of read(text).calls) {
       if (!call.ok || !disruption.when(call)) continue;
       Object.assign(record, { fired: true, after: call.name, atMs: Date.now() - started });
       acting = Promise.resolve().then(() => disruption.act(context))

@@ -86,7 +86,8 @@ export function summarizeClaude(events) {
   const tokens = { newInput: 0, processedInput: 0, peakContext: 0, output: 0, reasoning: 0 };
   for (const usage of usages.values()) {
     const context = (usage.input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0);
-    tokens.newInput += usage.input_tokens ?? 0;
+    // Not read from the cache: the input, and what is written to the cache.
+    tokens.newInput += (usage.input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0);
     tokens.processedInput += context;
     tokens.peakContext = Math.max(tokens.peakContext, context);
     tokens.output += usage.output_tokens ?? 0;

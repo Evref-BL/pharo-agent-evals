@@ -3,13 +3,13 @@
 // resumes: a run whose result exists is not run again.
 //
 //   node src/suite.js --set mcp --suite <id> [--variants mcp,plugin] [--tasks refactor,history]
-//                     [--host opencode] [--model <model>] [--effort <level>]
+//                     [--model <model>] [--effort <level>]
 //                     [--repeats 3] [--context 65536] [--timeout 900]
 //
-// The model: in OpenCode, a model `ollama list` names, or provider/model for
-// one of a provider OpenCode signs in to (openai/gpt-6.2-sol); in Claude
-// Code, a Claude model's full name (claude-opus-5-5). A sign-in is the
-// user's: `npm run login -- --host <host>`. --context is Ollama's.
+// The model runs in its maker's app: a Claude model (claude-opus-5-5) in
+// Claude Code, an OpenAI model (gpt-6.2-sol) in Codex, and a model `ollama
+// list` names in OpenCode. A sign-in is the user's: `npm run login -- --host
+// claude|codex`. --context is Ollama's.
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
@@ -20,7 +20,7 @@ import { runCoverage } from "./coverage.js";
 import { grade } from "./grade.js";
 import { watchForDisruption } from "./disruption.js";
 import { defaultWork, installedManifest, must, repoRoot, unreleased, useWorkDirectory } from "./exec.js";
-import { hostNamed } from "./hosts.js";
+import { hostFor } from "./hosts.js";
 import { deleteImages } from "./images.js";
 import { inventoryFor } from "./inventory.js";
 import { prepareProject, setUpTask, taskContext } from "./project.js";
@@ -38,7 +38,6 @@ const { values: options } = parseArgs({
     variants: { type: "string" },
     tasks: { type: "string" },
     repeats: { type: "string", default: "3" },
-    host: { type: "string", default: "opencode" },
     model: { type: "string" },
     effort: { type: "string" },
     context: { type: "string", default: "65536" },
@@ -54,7 +53,7 @@ const suiteDir = path.join(repoRoot, "results", suiteId);
 const repeats = Number(options.repeats);
 const timeoutMs = Number(options.timeout) * 1000;
 const context = Number(options.context);
-const host = hostNamed(options.host);
+const host = hostFor(options.model);
 
 function versions(session) {
   const version = (name) => installedManifest(name).version;
@@ -108,11 +107,13 @@ function runAgent({ session, project, variant, task, outDir }) {
   return new Promise((resolve) => {
     const eventsFile = path.join(outDir, "events.jsonl");
     fs.writeFileSync(eventsFile, "");
-    const events = host.stampsEvents ? "pipe" : fs.openSync(eventsFile, "w");
+    // A host that writes its events to a file of its own prints only its answer.
+    const events = host.stampsEvents ? "pipe" : fs.openSync(host.eventsFile ? path.join(outDir, "stdout.log") : eventsFile, "w");
     const errors = fs.openSync(path.join(outDir, "stderr.log"), "w");
     host.clear(session.env);
     const started = Date.now();
-    const watcher = watchForDisruption({ eventsFile, disruption: task.module.disruption, context: taskContext(project, task), started, read: host.read });
+    const eventsSource = host.eventsFile ? () => host.eventsFile(session) : eventsFile;
+    const watcher = watchForDisruption({ eventsFile: eventsSource, disruption: task.module.disruption, context: taskContext(project, task), started, read: host.read });
     const { program, args, env } = host.command({ session, project, variant, prompt: task.prompt, work });
     const child = spawn(program, args, {
       // A host takes its project from PWD, which a child inherits unless told.
@@ -131,6 +132,9 @@ function runAgent({ session, project, variant, task, outDir }) {
       child.stdout?.destroy();
       if (!host.stampsEvents) fs.closeSync(events);
       fs.closeSync(errors);
+      if (host.eventsFile) {
+        fs.writeFileSync(eventsFile, host.eventsFile(session).map((file) => fs.readFileSync(file, "utf8")).join("\n"));
+      }
       const disruption = await stopped;
       resolve({ exitCode: code, timedOut, wallMs: Date.now() - started, ...(task.module.disruption && { disruption }) });
     });

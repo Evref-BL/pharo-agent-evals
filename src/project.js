@@ -5,6 +5,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { binDirectory, must, repoRoot, runEnvironment, st } from "./exec.js";
 import { callImage, createImage, deleteImages, imageId, imageNamed, imagesIn } from "./images.js";
+import { addServerEntry } from "@evref-bl/pharo-mcp/host-config";
+import { hosts as hostFacts } from "@evref-bl/pharo-mcp/hosts";
 import { opencodeConfig } from "./variants.js";
 
 export async function installPackage(images, { name, directory }) {
@@ -37,7 +39,9 @@ async function makeAgentProject(agentDir, fill, message) {
   must("git", [...asEval, "commit", "-q", "--allow-empty", "-m", message], { cwd: agentDir });
 }
 
-// Where each host reads a project's servers, and how a server it starts is written.
+// Where each host reads a project's servers, and how a server it starts is
+// written. A change is said as OpenCode says it: a URL, or a command and its
+// environment.
 const serverFiles = {
   opencode: {
     file: "opencode.json",
@@ -51,20 +55,69 @@ const serverFiles = {
     empty: () => ({ mcpServers: {} }),
     local: (command, env) => ({ type: "stdio", command: command[0], args: command.slice(1), env }),
   },
+  // TOML, which MCP's installer writes and edits in place.
+  codex: {
+    file: ".codex/config.toml",
+    local: (command, env) => codexServer({ ...hostFacts.codex.local(command), env }),
+    entry: ({ url, command, environment }) => codexServer({ ...(url && { url }), ...(command && { command: command[0], args: command.slice(1), env: environment }) }),
+  },
 };
 
-/** Change the one server a project's config names, and answer it. */
+/**
+ * A Codex server's entry as a run needs it. Codex starts a server with an
+ * environment of its own, without the homes useWorkDirectory gave PLexus and
+ * MCP: the entry names them. Codex asks before a tool that may write, and a
+ * run has nobody to ask: the entry approves the server's tools, as Claude
+ * Code's runs allow them.
+ */
+export function codexServer(entry) {
+  const homes = { PLEXUS_HOME: process.env.PLEXUS_HOME, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME };
+  return { ...entry, ...(entry.command && { env: { ...homes, ...entry.env } }), default_tools_approval_mode: "approve" };
+}
+
+/** Put the server `name` in a Codex project's config, or change the keys given. */
+function editCodex(agentDir, name, entry, replace) {
+  const file = path.join(agentDir, serverFiles.codex.file);
+  const text = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : undefined;
+  const changed = codexConfig(text, name, entry, replace);
+  if (changed === text) return;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, changed);
+}
+
+/**
+ * A Codex config's `text` with the server `name` as `entry` says. A
+ * replacement keeps the keys an installer wrote but the transport, such as
+ * an `env` of its own: a run would then start PLexus on the user's homes. So
+ * the config must list that one server, with each environment value and the
+ * approval the entry gives, or it is refused.
+ */
+export function codexConfig(text, name, entry, replace) {
+  const changed = addServerEntry(text, { servers: hostFacts.codex.servers, name, entry, replace }) ?? text;
+  const listed = new Set([...changed.matchAll(/^\[mcp_servers\.([\w-]+)/gm)].map(([, server]) => server));
+  const missing = [
+    ...(listed.size === 1 && listed.has(name) ? [] : [`the one server ${name}, not ${[...listed].join(", ")}`]),
+    ...Object.entries({ ...entry.env, default_tools_approval_mode: entry.default_tools_approval_mode })
+      .filter(([key, value]) => value !== undefined && !changed.includes(`${key} = ${JSON.stringify(value)}`))
+      .map(([key, value]) => `${key} = ${JSON.stringify(value)}`),
+  ];
+  if (missing.length) throw new Error(`the project's ${serverFiles.codex.file} lacks ${missing.join("; ")}: an installer may have written its own`);
+  return changed;
+}
+
+/** Change the one server a project's config names, `pharo` as both installers name it. */
 function changeServer({ agentDir, host }, change) {
+  if (host === "codex") return editCodex(agentDir, "pharo", serverFiles.codex.entry(change), true);
   const { file, servers } = serverFiles[host];
   const config = JSON.parse(fs.readFileSync(path.join(agentDir, file), "utf8"));
   const [server] = Object.values(servers(config));
   Object.assign(server, change);
   fs.writeFileSync(path.join(agentDir, file), `${JSON.stringify(config, null, 2)}\n`);
-  return server;
 }
 
 /** Register a server the host starts, under the name given, in a project config of its own. */
 function writeServer({ agentDir, host }, name, command, environment) {
+  if (host === "codex") return editCodex(agentDir, name, serverFiles.codex.local(command, environment), false);
   const { file, servers, empty, local } = serverFiles[host];
   const config = empty();
   servers(config)[name] = local(command, environment);

@@ -2,9 +2,9 @@
 // project of its own, with an image of its own.
 //
 // standaloneMcp: Pharo MCP alone. The agent's project is what
-//   `pharo-mcp install --host opencode` leaves, and talks to the server of
+//   `pharo-mcp install --host <host>` leaves, and talks to the server of
 //   the image without PLexus in between.
-// plugin: the project is what `pharo-agent install --host opencode` leaves:
+// plugin: the project is what `pharo-agent install --host <host>` leaves:
 //   the plugin's skills, and PLexus's server. Without it, and with neither
 //   of the others, the project has PLexus's server alone.
 // codeMode: OpenCode's code mode stays on, with its JavaScript execute
@@ -14,7 +14,7 @@ export const variants = {
   mcp: {
     id: "mcp",
     label: "MCP alone",
-    description: "One image, and a project set up by pharo-mcp install for the host to talk to its MCP server, with OpenCode's code mode off for that server, so the image tools are the agent's own tools; no PLexus or plugin.",
+    description: "One image, and a project set up by pharo-mcp install for the host to talk to its MCP server; no PLexus or plugin. OpenCode's code mode is off for that server, so the image tools are the agent's own tools.",
     standaloneMcp: true,
   },
   "mcp-codemode": {
@@ -33,7 +33,7 @@ export const variants = {
   plugin: {
     id: "plugin",
     label: "Plugin",
-    description: "The plugin, installed by pharo-agent install in OpenCode and loaded with --plugin-dir in Claude Code, with OpenCode's code mode off for its server: the same server as PLexus alone, and the plugin's skills.",
+    description: "The plugin, installed by pharo-agent install in OpenCode and Codex and loaded with --plugin-dir in Claude Code, with OpenCode's code mode off for its server: the same server as PLexus alone, and the plugin's skills.",
     plugin: true,
   },
 };
