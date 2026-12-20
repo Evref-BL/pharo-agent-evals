@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import { summarizeClaude } from "../src/claudeTrace.js";
 import { watchForDisruption } from "../src/disruption.js";
+import { repoRoot } from "../src/exec.js";
 import { hostFor } from "../src/hosts.js";
 import * as claude from "../src/hosts/claude.js";
 import * as codex from "../src/hosts/codex.js";
@@ -193,16 +194,10 @@ test("Codex runs in its own home, without the web, subagents, its own skills or 
     assert.deepEqual(args.slice(0, 5), ["exec", "--trust", "--sandbox", "workspace-write", "--no-subagents"]);
     assert.equal(args.at(-1), "Fix it.");
     assert.equal(args[args.indexOf("-m") + 1], "gpt-6.2-sol");
-    const settings = args.filter((_, at) => args[at - 1] === "-c");
-    // The work directory is in the temporary one: the sandbox leaves that out.
-    assert.deepEqual(settings, ["model_reasoning_effort=high", "web_search=disabled", "skills.bundled.enabled=false", "sandbox_workspace_write.exclude_tmpdir_env_var=true"]);
+    // The sandbox's own settings depend on where the work directory is: the next test.
+    const settings = args.filter((arg, at) => args[at - 1] === "-c" && !arg.startsWith("sandbox_workspace_write."));
+    assert.deepEqual(settings, ["model_reasoning_effort=high", "web_search=disabled", "skills.bundled.enabled=false"]);
     assert.deepEqual(args.filter((_, at) => args[at - 1] === "--disable"), ["apps", "plugins", "remote_plugin", "image_generation"]);
-    const elsewhere = fs.mkdtempSync(path.join(process.cwd(), ".work-"));
-    try {
-      assert.ok(!codex.command({ session, project: {}, prompt: "x", work: elsewhere }).args.some((arg) => arg.startsWith("sandbox_workspace_write")));
-    } finally {
-      fs.rmSync(elsewhere, { recursive: true, force: true });
-    }
     assert.equal(env.CODEX_HOME, path.join(work, "codex"));
     assert.equal(env.ZDOTDIR, path.join(work, "shell"));
     assert.equal(env.PLEXUS_HOME, "/p");
@@ -212,6 +207,39 @@ test("Codex runs in its own home, without the web, subagents, its own skills or 
     for (const name of Object.keys(process.env)) delete process.env[name];
     Object.assign(process.env, before);
     fs.rmSync(work, { recursive: true, force: true });
+  }
+});
+
+test("Codex's sandbox leaves out the temporary directory that holds the work directory, and only that one", (t) => {
+  // Its directories are out of every temporary one, in the checkout's ignored work/.
+  fs.mkdirSync(path.join(repoRoot, "work"), { recursive: true });
+  const base = fs.mkdtempSync(path.join(repoRoot, "work", "codex-sandbox-"));
+  let inSlashTmp;
+  try {
+    if (["/tmp", os.tmpdir()].some((temporary) => !path.relative(fs.realpathSync(temporary), fs.realpathSync(base)).startsWith(".."))) {
+      t.skip("the checkout is in a temporary directory");
+      return;
+    }
+    const at = (name) => {
+      const directory = path.join(base, name);
+      fs.mkdirSync(directory, { recursive: true });
+      return directory;
+    };
+    // TMPDIR named through a link: the work directory is in it all the same.
+    const temporary = at("tmp");
+    fs.symlinkSync(temporary, path.join(base, "tmp-link"));
+    const session = { program: "codex", model: "gpt-6.2-sol", effort: "low", env: { TMPDIR: path.join(base, "tmp-link") } };
+    const sandbox = (work) => codex.command({ session, prompt: "x", work }).args.filter((arg) => arg.startsWith("sandbox_workspace_write."));
+    assert.deepEqual(sandbox(at("tmp/work")), ["sandbox_workspace_write.exclude_tmpdir_env_var=true"]);
+    // A directory whose name only starts as the temporary one's is not in it.
+    assert.deepEqual(sandbox(at("tmp-other/work")), []);
+    assert.deepEqual(sandbox(at("elsewhere")), []);
+    // /tmp, by that name or the one it links to.
+    inSlashTmp = fs.mkdtempSync("/tmp/pharo-evals-hosts-");
+    assert.deepEqual(sandbox(inSlashTmp), ["sandbox_workspace_write.exclude_slash_tmp=true"]);
+    assert.deepEqual(sandbox(fs.realpathSync(inSlashTmp)), ["sandbox_workspace_write.exclude_slash_tmp=true"]);
+  } finally {
+    for (const directory of [base, inSlashTmp]) if (directory) fs.rmSync(directory, { recursive: true, force: true });
   }
 });
 
