@@ -149,4 +149,5 @@ export function command({ session, project, prompt, work }) {
 export const read = (text) => summarizeClaude(parseEvents(text));
 
 /** Whether a model that answered is the one asked for, which the API may name with its date. */
-export const answersAs = (answered, asked) => answered === asked || new RegExp(`^${asked.replace(/[.]/g, "\\.")}-\\d{8}$`).test(answered);
+export const answersAs = (answered, asked) => answered === asked
+  || (answered.startsWith(`${asked}-`) && /^\d{8}$/.test(answered.slice(asked.length + 1)));

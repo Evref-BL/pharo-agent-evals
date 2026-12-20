@@ -104,6 +104,9 @@ test("a Claude Code run stopped by a limit, answered by another model or left wi
   assert.match(why([...run.slice(0, 2), assistant("m9", { type: "text", text: "Done." }, 1300, { model: "claude-sonnet-5-5" }), result()]), /claude-sonnet-5-5 answered, not claude-opus-5-5/);
   assert.equal(why([...run.slice(0, 2), assistant("m9", { type: "text", text: "Done." }, 1300, { model: "claude-opus-5-5-20261105" }), result()]), undefined);
   assert.equal(claude.answersAs("claude-opus-5-5", "claude-opus-5"), false);
+  assert.equal(claude.answersAs("claude-opus-5-5-20261105-x", "claude-opus-5-5"), false);
+  // The name asked for is text, not a pattern.
+  assert.equal(claude.answersAs("claude-opus-5x5-20261105", "claude-opus-5.5"), false);
   assert.match(why(run.slice(0, 4)), /Claude Code exited 0 after 1 steps/);
   assert.match(why([...run.slice(0, 2), { type: "system", subtype: "api_retry", received: 1300 }], { exitCode: 143, timedOut: true }), /stopped answering/);
   // A run that takes the whole time limit is the agent's failure; its unanswered call failed.
