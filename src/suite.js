@@ -19,7 +19,7 @@ import { serveModel } from "./model.js";
 import { prepareProject, setUpTask, taskContext } from "./project.js";
 import { notMeasured, resumed } from "./record.js";
 import { writeReport } from "./report.js";
-import { sets, setVariants } from "./sets.js";
+import { sets, setTemplate, setVariants } from "./sets.js";
 import { loadTasks } from "./tasks.js";
 import { parseEvents, summarize } from "./trace.js";
 import { hostConfig, variants } from "./variants.js";
@@ -35,7 +35,7 @@ const { values: options } = parseArgs({
     model: { type: "string", default: "inkling-2-mini:26b-a5b-nvfp4" },
     context: { type: "string", default: "65536" },
     timeout: { type: "string", default: "900" },
-    template: { type: "string", default: "14" },
+    template: { type: "string" },
     work: { type: "string", default: defaultWork },
   },
 });
@@ -186,6 +186,7 @@ function runAgent({ project, variant, task, model, env, outDir }) {
 async function main() {
   const set = sets[options.set];
   if (!set) throw new Error(`unknown set ${options.set}; the sets are ${Object.keys(sets).join(", ")}`);
+  const template = setTemplate(set, options.template);
   const tasks = await loadTasks({ sets: [set.id], wanted: options.tasks?.split(",") });
   const wantedVariants = options.variants?.split(",");
   const unknownVariants = (wantedVariants ?? []).filter((id) => !variants[id]);
@@ -199,13 +200,13 @@ async function main() {
   const tasksBefore = digest("tasks");
   const record = {
     id: suiteId, set: set.id, title: options.title, started: new Date().toISOString(), repeats, timeoutSeconds: timeoutMs / 1000,
-    template: options.template, versions: versions(modelDetails), tasksDigest: tasksBefore, configDigest: digest("config", "src/variants.js"),
+    template, versions: versions(modelDetails), tasksDigest: tasksBefore, configDigest: digest("config", "src/variants.js"),
     variants: chosen, tasks: tasks.map(({ id, slug, set: taskSet, title, draws }) => ({ id, slug, set: taskSet, title, draws })),
   };
   const suite = fs.existsSync(suiteFile) ? resumed(JSON.parse(fs.readFileSync(suiteFile, "utf8")), JSON.parse(JSON.stringify(record))) : record;
   fs.writeFileSync(suiteFile, `${JSON.stringify(suite, null, 2)}\n`);
 
-  const prepare = (variant) => prepareProject({ work, variant, template: options.template });
+  const prepare = (variant) => prepareProject({ work, variant, template });
   const inventories = {};
   fs.mkdirSync(path.join(suiteDir, "inventory"), { recursive: true });
   for (const variant of chosen) {

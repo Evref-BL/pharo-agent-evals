@@ -11,8 +11,10 @@ export async function installPackage(images, { name, directory }) {
   await callImage(images, "evaluate", {
     // A snapshot's own install never creates its package, so a package
     // holding only extensions would have them filed under the package its
-    // name extends: Eval-Todo for Eval-Todo-Legacy.
-    code: `PackageOrganizer default ensurePackage: ${st(name)}.\n(TonelReader on: ${st(directory)} asFileReference fileName: ${st(name)}) snapshot install.\n'installed'`,
+    // name extends: Eval-Todo for Eval-Todo-Legacy. Pharo 12 renamed the
+    // organizer's class; `self packageOrganizer` answers it on every Pharo
+    // an image runs, since MCP brings the message to Pharo 10 and 11.
+    code: `self packageOrganizer ensurePackage: ${st(name)}.\n(TonelReader on: ${st(directory)} asFileReference fileName: ${st(name)}) snapshot install.\n'installed'`,
   });
 }
 

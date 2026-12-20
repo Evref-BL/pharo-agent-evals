@@ -48,6 +48,7 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm run verify -- --set mcp
       - run: npm run verify -- --set plexus
+      - run: npm run verify -- --set studies
 
   # The one check to require: it passes when every job above passed, or was
   # skipped because the change touches nothing it checks.
